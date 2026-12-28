@@ -1,0 +1,233 @@
+"use client";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, CircleCheck, CircleX, ShieldAlert } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useRef, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/controls";
+import { Badge } from "@/components/ui/feedback";
+import { Field, Input, Label, PasswordInput, Textarea } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
+import { api, ApiError, errorMessage } from "@/lib/api";
+import { keys } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+import { CONNECTION_COLORS, CONNECTION_STATES, connectionInput, detectProvider, parseConnectionUrl, type ConnectionDto, type ConnectionReport } from "@/shared/connection";
+import { ENGINES, engineInfo } from "@/shared/engines";
+import { ConnectionPath, type PathState } from "./connection-path";
+
+const formSchema = connectionInput.extend({ password: z.string().max(1024).optional() });
+type Values = z.input<typeof formSchema>;
+type Output = z.output<typeof formSchema>;
+
+const SSL_OPTIONS = [
+  { value: "prefer", label: "Prefer", hint: "Encrypt if offered" },
+  { value: "require", label: "Require", hint: "Encrypt, don't verify" },
+  { value: "verify-full", label: "Verify", hint: "Check the certificate" },
+  { value: "disable", label: "Off", hint: "Never encrypt" },
+];
+
+const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "password", "sslMode", "sslCa"] as const;
+
+export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; onDone: (connection: ConnectionDto) => void }) {
+  const client = useQueryClient();
+  const form = useForm<Values, unknown, Output>({
+    resolver: zodResolver(formSchema),
+    defaultValues: editing
+      ? { ...editing, password: undefined, sslCa: undefined }
+      : { name: "", engine: "postgres", host: "", port: 5432, database: "", username: "", password: "", sslMode: "prefer", color: 1, allowWrites: false },
+  });
+  const { errors } = form.formState;
+  const [engine, host, database, sslMode, color] = useWatch({ control: form.control, name: ["engine", "host", "database", "sslMode", "color"] });
+  const provider = detectProvider(host ?? "");
+  const [url, setUrl] = useState("");
+  const [urlNote, setUrlNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [advanced, setAdvanced] = useState(Boolean(editing && (editing.sslMode === "verify-full" || editing.allowWrites)));
+  const autoNamed = useRef(!editing);
+
+  const payload = (v: Output) => ({ ...v, password: editing && !v.password ? undefined : (v.password ?? "") });
+
+  const showServerErrors = (e: unknown) => {
+    if (e instanceof ApiError) for (const [name, message] of Object.entries(e.detail.fields ?? {})) form.setError(name as keyof Values, { message });
+  };
+  const test = useMutation({
+    mutationFn: (v: Output) => {
+      const { name: _name, ...rest } = payload(v);
+      return api<ConnectionReport>("/connections/test", { body: { ...rest, connectionId: editing?.id } });
+    },
+    onError: showServerErrors,
+  });
+  const save = useMutation({
+    mutationFn: (v: Output) => api<ConnectionDto>(editing ? `/connections/${editing.id}` : "/connections", { method: editing ? "PATCH" : "POST", body: payload(v) }),
+    onSuccess: async (saved) => {
+      await client.invalidateQueries({ queryKey: keys.connections });
+      client.removeQueries({ queryKey: keys.health(saved.id) });
+      client.removeQueries({ queryKey: keys.snapshot(saved.id) });
+      toast.success(editing ? "Connection updated" : `Connected to ${saved.name}`);
+      onDone(saved);
+    },
+    onError: (e) => { showServerErrors(e); toast.error(errorMessage(e)); },
+  });
+
+  // Any change to the address makes an earlier result meaningless.
+  const invalidate = () => { if (test.data || test.error) test.reset(); };
+
+  const applyUrl = (text: string) => {
+    const parsed = parseConnectionUrl(text);
+    if (!parsed) {
+      setUrl(text);
+      setUrlNote(text.trim() ? { tone: "error", text: "This doesn't look like a database URL. It should start with something like postgresql://" } : null);
+      return;
+    }
+    invalidate();
+    const set = <K extends keyof Values>(name: K, value: Values[K]) => form.setValue(name, value as never, { shouldValidate: Boolean(value), shouldDirty: true });
+    set("engine", parsed.engine);
+    if (parsed.host) set("host", parsed.host);
+    if (parsed.port) set("port", parsed.port);
+    if (parsed.database) set("database", parsed.database);
+    if (parsed.username) set("username", parsed.username);
+    if (parsed.password) set("password", parsed.password);
+    if (parsed.sslMode) set("sslMode", parsed.sslMode);
+    else if (parsed.provider) set("sslMode", "require");
+    if (autoNamed.current) set("name", parsed.provider ? `${parsed.provider} ${parsed.database}`.trim() : parsed.database || parsed.host);
+    // Don't leave a readable password sitting in the URL box.
+    setUrl(`${engineInfo(parsed.engine).schemes[0]}://${parsed.username}${parsed.password ? ":••••••" : ""}@${parsed.host}${parsed.port ? `:${parsed.port}` : ""}/${parsed.database}`);
+    setUrlNote(
+      engineInfo(parsed.engine).available
+        ? { tone: "ok", text: `${engineInfo(parsed.engine).label}${parsed.provider ? ` on ${parsed.provider}` : ""} detected. The fields below are filled in.` }
+        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry can only connect to PostgreSQL so far.` },
+    );
+  };
+
+  const connect = form.handleSubmit(async (v) => {
+    const report = test.data?.state === "connected" ? test.data : await test.mutateAsync(v).catch(() => null);
+    if (report?.state === "connected") save.mutate(v);
+  });
+
+  const report = test.data;
+  const path: PathState = test.isPending ? "testing" : report ? (report.state === "connected" ? "ok" : "failed") : test.isError ? "failed" : "idle";
+  const reg = (name: keyof Values) => form.register(name, { onChange: (CONNECTION_FIELDS as readonly string[]).includes(name) ? invalidate : undefined });
+  const supported = engineInfo(engine).available;
+
+  return (
+    <form noValidate onSubmit={connect} className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        {!editing && (
+          <Field label="Connection URL" error={urlNote?.tone === "error" ? urlNote.text : undefined} hint={urlNote?.text ?? "Paste it here and the rest fills itself in."}>
+            {(p) => (
+              <Input {...p} value={url} autoFocus spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder={ENGINES[0].example} className="h-10 font-mono text-xs"
+                onChange={(e) => applyUrl(e.target.value)} onFocus={(e) => e.target.select()} />
+            )}
+          </Field>
+        )}
+        <fieldset>
+          <legend className="mb-1.5 text-xs font-medium text-ink-2">Engine</legend>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="radiogroup" aria-label="Database engine">
+            {ENGINES.map((e) => (
+              <button key={e.id} type="button" role="radio" aria-checked={engine === e.id} disabled={!e.available}
+                onClick={() => { form.setValue("engine", e.id); if (e.defaultPort) form.setValue("port", e.defaultPort); invalidate(); }}
+                className={cn("flex h-9 items-center justify-between rounded-md border border-line px-2.5 text-sm transition-colors pointer-coarse:h-11", e.available ? "bg-raised hover:border-line-strong" : "text-ink-3", engine === e.id && "border-ink ring-1 ring-ink")}
+              >
+                {e.label}{!e.available && <span className="text-2xs">Planned</span>}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+          <Field label="Host" error={errors.host?.message} aside={provider && <Badge tone="verdigris">{provider}</Badge>}>{(p) => <Input {...p} {...reg("host")} placeholder="db.example.com" spellCheck={false} autoCapitalize="off" />}</Field>
+          <Field label="Port" error={errors.port?.message}>{(p) => <Input {...p} {...reg("port")} inputMode="numeric" className="tnum" />}</Field>
+        </div>
+        <Field label="Database" error={errors.database?.message}>{(p) => <Input {...p} {...reg("database")} placeholder="postgres" spellCheck={false} autoCapitalize="off" />}</Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Username" error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
+          <Field label="Password" error={errors.password?.message}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing ? "Leave empty to keep it" : ""} />}</Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Name" error={errors.name?.message}>{(p) => <Input {...p} {...form.register("name", { onChange: () => { autoNamed.current = false; } })} placeholder="Production" />}</Field>
+          <Field label="SSL" hint={SSL_OPTIONS.find((o) => o.value === sslMode)?.hint}>
+            {(p) => <Controller control={form.control} name="sslMode" render={({ field }) => <Select id={p.id} value={field.value} onValueChange={(v) => { field.onChange(v); invalidate(); if (v === "verify-full") setAdvanced(true); }} options={SSL_OPTIONS.map(({ value, label }) => ({ value, label }))} />} />}
+          </Field>
+        </div>
+        <div>
+          <button type="button" onClick={() => setAdvanced((a) => !a)} aria-expanded={advanced} className="flex items-center gap-1 rounded text-xs font-medium text-ink-2 hover:text-ink">
+            <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} /> More options
+          </button>
+          <AnimatePresence initial={false}>
+            {advanced && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: [0.22, 0.8, 0.28, 1] }} className="-mx-1 overflow-hidden px-1">
+                <div className="flex flex-col gap-5 pb-1 pt-4">
+                  <div>
+                    <Label asChild><span>Colour</span></Label>
+                    <div className="mt-2 flex gap-2" role="radiogroup" aria-label="Connection colour">
+                      {CONNECTION_COLORS.map((c) => (
+                        <button key={c} type="button" role="radio" aria-checked={Number(color) === c} aria-label={`Colour ${c}`} onClick={() => form.setValue("color", c)}
+                          className={cn("size-6 rounded-md ring-offset-2 ring-offset-raised transition-shadow", Number(color) === c && "ring-2 ring-ink")} style={{ background: `var(--series-${c})` }} />
+                      ))}
+                    </div>
+                  </div>
+                  {sslMode === "verify-full" && (
+                    <Field label="CA certificate" hint={editing?.hasCa ? "A certificate is saved. Paste a new one to replace it." : "PEM format. Leave empty for a publicly trusted certificate."}>
+                      {(p) => <Textarea {...p} {...reg("sslCa")} spellCheck={false} className="font-mono text-xs" placeholder="-----BEGIN CERTIFICATE-----" />}
+                    </Field>
+                  )}
+                  <div className="flex items-start justify-between gap-6">
+                    <div>
+                      <Label htmlFor="allow-writes" className="text-sm text-ink">Allow writes</Label>
+                      <p className="text-xs text-ink-2">Off by default. When on, each INSERT, UPDATE, DELETE or schema change still asks you to confirm.</p>
+                    </div>
+                    <Controller control={form.control} name="allowWrites" render={({ field }) => <Switch id="allow-writes" checked={Boolean(field.value)} onCheckedChange={field.onChange} />} />
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-5 lg:border-l lg:border-line lg:pl-8">
+        <div className="hidden lg:block"><ConnectionPath state={path} host={host} database={database} encrypted={report?.encrypted ?? null} /></div>
+        <div aria-live="polite" className="empty:hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            {(report || test.isError) && (
+              <motion.div key={report?.state ?? "error"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+                {report?.state === "connected" ? <Connected report={report} /> : (
+                  <div className="rounded-lg bg-danger-soft p-3">
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-danger"><CircleX className="size-4" /> {report ? CONNECTION_STATES[report.state].label : "Couldn't run the test"}</p>
+                    <p className="mt-1 text-xs text-ink-2">{report?.message ?? errorMessage(test.error)}</p>
+                    {report && report.state !== "unsupported" && report.state !== "blocked" && (
+                      <button type="button" className="mt-2 text-xs font-medium underline underline-offset-4" onClick={form.handleSubmit((v) => save.mutate(v))}>Save without connecting</button>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        <div className="mt-auto flex flex-col gap-2 max-lg:sticky max-lg:bottom-0 max-lg:-mx-5 max-lg:border-t max-lg:border-line max-lg:bg-raised max-lg:px-5 max-lg:py-3">
+          <Button type="submit" variant="primary" size="lg" disabled={!supported} loading={save.isPending || (test.isPending && form.formState.isSubmitting)}>{editing ? "Save changes" : "Connect"}</Button>
+          <Button size="lg" disabled={!supported || save.isPending} loading={test.isPending && !form.formState.isSubmitting} onClick={form.handleSubmit((v) => test.mutate(v))}>Test connection</Button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function Connected({ report }: { report: ConnectionReport }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="rounded-lg bg-ok-soft p-3">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-ok"><CircleCheck className="size-4" /> Connected</p>
+        <p className="tnum mt-1 text-xs text-ink-2">PostgreSQL {report.version}, answered in {report.latencyMs} ms{report.encrypted ? ", encrypted" : ", not encrypted"}.</p>
+      </div>
+      {report.canWrite && (
+        <div className="rounded-lg bg-warn-soft p-3 text-xs text-ink-2">
+          <p className="mb-0.5 flex items-center gap-1.5 text-sm font-medium text-warn"><ShieldAlert className="size-4" /> This user can write</p>
+          Quarry keeps the connection read-only, but a read-only database user is safer.
+        </div>
+      )}
+    </div>
+  );
+}
