@@ -1,0 +1,26 @@
+# Optional: throwaway databases for trying real network connections and for the
+# integration tests. Quarry itself doesn't need them.
+#   docker compose up -d
+#   postgresql://quarry_reader:reader-password@localhost:55432/tidewater
+name: quarry-dev
+services:
+  postgres:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    ports: ["127.0.0.1:55432:5432"]
+    environment:
+      POSTGRES_USER: quarry_admin
+      POSTGRES_PASSWORD: admin-password
+      POSTGRES_DB: tidewater
+    volumes:
+      - ./sample/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+      - ./sample/data.sql:/docker-entrypoint-initdb.d/2-data.sql:ro
+      - ./sample/dev-roles.sql:/docker-entrypoint-initdb.d/3-roles.sql:ro
+    tmpfs: ["/var/lib/postgresql/data"]
+    mem_limit: 384m
+    healthcheck:
+      # Ready only after the init scripts finish and the TCP listener is up.
+      test: ["CMD", "psql", "-h", "127.0.0.1", "-U", "quarry_admin", "-d", "tidewater", "-c", "SELECT 1 FROM quarry_seeded"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
