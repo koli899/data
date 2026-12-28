@@ -1,0 +1,79 @@
+# Quarry
+
+Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run SQL, and chart the results. It works with PostgreSQL today.
+
+## Run it
+
+You need Node 22 or later and pnpm.
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Open http://localhost:3000, create an account, then choose **Open the sample database**. This adds a fictional coffee importer's database that runs inside the app, so you can try everything without a database of your own. The first start takes about 15 seconds while it loads.
+
+To connect your own database, choose **New connection** and paste a URL such as `postgresql://user:password@host:5432/database`.
+
+### Try a real network connection
+
+```bash
+docker compose up -d
+```
+
+This starts a small PostgreSQL with the same sample data. Its contents are lost when the container stops.
+
+| Role | URL |
+|---|---|
+| Read only | `postgresql://quarry_reader:reader-password@localhost:55432/tidewater` |
+| Owner | `postgresql://quarry_admin:admin-password@localhost:55432/tidewater` |
+
+## What's in it
+
+| Page | What you can do |
+|---|---|
+| Overview | See the database's size, busiest tables and structure at a glance |
+| Database Explorer | Page, sort, filter and search rows; follow foreign keys; export CSV or JSON |
+| Relationships | Explore a diagram of the real foreign keys, flat or in 3D |
+| Schema Designer | Sketch tables, then copy the SQL or run it |
+| SQL Playground | Write SQL with completion for your own schema, save queries, cancel long ones |
+| Data Visualization | Turn a table or query into a chart |
+| Query History | Find and rerun earlier queries |
+
+Press Ctrl K (⌘K on a Mac) to jump to any table, column or page.
+
+MySQL, MariaDB, SQLite, SQL Server and MongoDB appear in the connection form as **Planned**. They have no adapter yet, and Quarry won't try to connect to them.
+
+## Reading and writing
+
+Connections are read-only unless you turn on writes for one in its settings. Even then, each statement that changes something has to be confirmed.
+
+Read-only mode runs every statement in a read-only PostgreSQL transaction. That stops changes to data, but not functions with other effects, such as `pg_terminate_backend`. For an important database, also connect with a role that only has the permissions you need.
+
+## Host it
+
+```bash
+pnpm build
+QUARRY_ENCRYPTION_KEY=$(cat /path/to/key) pnpm start
+```
+
+Create the key once with `openssl rand -base64 32` and keep it somewhere safe. Every setting is described in [.env.example](.env.example).
+
+Before you put it on a network:
+
+- **Serve it over HTTPS.** The session cookie is only sent over HTTPS in production.
+- **Decide who can sign up.** Sign-up is open by default. Create your accounts, then set `QUARRY_ALLOW_SIGNUPS=false`.
+- **Decide whether it may reach private addresses.** Production blocks them by default. Setting `QUARRY_ALLOW_PRIVATE_NETWORKS=true` lets every account try to connect to hosts on the server's network.
+- **Back up the data directory and the key.** They are only useful together.
+- **Run one instance.** Rate limits, open connections and running queries are held in memory.
+
+## Work on it
+
+| Command | What it does |
+|---|---|
+| `pnpm test` | Runs the tests. The network tests are skipped unless the Docker database is running |
+| `pnpm typecheck` | Checks types |
+| `pnpm lint` | Checks code style |
+| `pnpm db:generate` | Creates a migration after you change Quarry's own tables |
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organised and how to add a database engine.
