@@ -12,7 +12,7 @@ export type EngineInfo = {
 
 export const ENGINES: EngineInfo[] = [
   { id: "postgres", label: "PostgreSQL", defaultPort: 5432, schemes: ["postgresql", "postgres"], available: true, example: "postgresql://user:password@host:5432/database" },
-  { id: "mysql", label: "MySQL", defaultPort: 3306, schemes: ["mysql", "mysql2"], available: false, example: "mysql://user:password@host:3306/database" },
+  { id: "mysql", label: "MySQL", defaultPort: 3306, schemes: ["mysql", "mysql2"], available: true, example: "mysql://user:password@host:3306/database" },
   { id: "mariadb", label: "MariaDB", defaultPort: 3306, schemes: ["mariadb"], available: false, example: "mariadb://user:password@host:3306/database" },
   { id: "sqlite", label: "SQLite", defaultPort: null, schemes: ["sqlite", "file"], available: false, example: "file:./data.db" },
   { id: "mssql", label: "SQL Server", defaultPort: 1433, schemes: ["sqlserver", "mssql"], available: false, example: "sqlserver://user:password@host:1433/database" },

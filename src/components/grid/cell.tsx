@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 export const isNumeric = (family: TypeFamily) => family === "number";
 
-/** Splits a Postgres timestamp so the date reads first and noise recedes. */
+/** Splits a timestamp as databases print it so the date reads first and noise recedes. */
 export function splitTimestamp(value: string) {
   const m = /^(\d{4,}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?([+-]\d{2}(?::?\d{2})?)?)?( BC)?$/.exec(value);
   return m ? { date: m[1] + (m[5] ?? ""), time: m[2] ?? "", zone: m[4] ?? "" } : null;
@@ -19,6 +19,8 @@ export const CellValue = memo(function CellValue({ value, family, wrap }: { valu
   const flow = wrap ? "whitespace-pre-wrap break-words" : "truncate";
   switch (family) {
     case "boolean":
+      // MySQL stores a flag as a small number, which can hold more than yes and no.
+      if (value !== "true" && value !== "false") return <span className={cn("tnum font-mono", flow)}>{value}</span>;
       return (
         <span className={cn("inline-flex items-center gap-1", value === "true" ? "text-ink" : "text-ink-3")}>
           {value === "true" ? <Check className="size-3 text-ok" strokeWidth={3} /> : <X className="size-3" strokeWidth={2.5} />}

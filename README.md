@@ -1,6 +1,6 @@
 # Quarry
 
-Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run SQL, and chart the results. It works with PostgreSQL today.
+Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run SQL, and chart the results. It works with PostgreSQL and MySQL (8.0.16 or later).
 
 ## Run it
 
@@ -13,7 +13,7 @@ pnpm dev
 
 Open http://localhost:3000, create an account, then choose **Open the sample database**. This adds a fictional coffee importer's database that runs inside the app, so you can try everything without a database of your own. The first start takes about 15 seconds while it loads.
 
-To connect your own database, choose **New connection** and paste a URL such as `postgresql://user:password@host:5432/database`.
+To connect your own database, choose **New connection** and paste a URL such as `postgresql://user:password@host:5432/database` or `mysql://user:password@host:3306/database`.
 
 ### Try a real network connection
 
@@ -21,12 +21,14 @@ To connect your own database, choose **New connection** and paste a URL such as 
 docker compose up -d
 ```
 
-This starts a small PostgreSQL with the same sample data. Its contents are lost when the container stops.
+This starts a small PostgreSQL and a small MySQL, each with its own version of the sample database. `docker compose down` throws their contents away, so the next start is fresh.
 
-| Role | URL |
-|---|---|
-| Read only | `postgresql://quarry_reader:reader-password@localhost:55432/tidewater` |
-| Owner | `postgresql://quarry_admin:admin-password@localhost:55432/tidewater` |
+| Database | Role | URL |
+|---|---|---|
+| PostgreSQL | Read only | `postgresql://quarry_reader:reader-password@localhost:55432/tidewater` |
+| PostgreSQL | Owner | `postgresql://quarry_admin:admin-password@localhost:55432/tidewater` |
+| MySQL | Read only | `mysql://quarry_reader:reader-password@localhost:53306/tidewater` |
+| MySQL | Owner | `mysql://quarry_admin:admin-password@localhost:53306/tidewater` |
 
 ## What's in it
 
@@ -42,13 +44,15 @@ This starts a small PostgreSQL with the same sample data. Its contents are lost 
 
 Press Ctrl K (⌘K on a Mac) to jump to any table, column or page.
 
-MySQL, MariaDB, SQLite, SQL Server and MongoDB appear in the connection form as **Planned**. They have no adapter yet, and Quarry won't try to connect to them.
+MariaDB, SQLite, SQL Server and MongoDB appear in the connection form as **Planned**. They have no adapter yet, and Quarry won't try to connect to them.
+
+In MySQL a schema and a database are the same thing. Quarry shows the database you connect to, plus any other database its foreign keys or views reach.
 
 ## Reading and writing
 
 Connections are read-only unless you turn on writes for one in its settings. Even then, each statement that changes something has to be confirmed.
 
-Read-only mode runs every statement in a read-only PostgreSQL transaction. That stops changes to data, but not functions with other effects, such as `pg_terminate_backend`. For an important database, also connect with a role that only has the permissions you need.
+Read-only mode runs every statement in a read-only transaction on the database server. That stops changes to data, but not functions with other effects, such as `pg_terminate_backend` in PostgreSQL. For an important database, also connect with a role that only has the permissions you need.
 
 ## Host it
 
@@ -71,7 +75,7 @@ Before you put it on a network:
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | Runs the tests. The network tests are skipped unless the Docker database is running |
+| `pnpm test` | Runs the tests. The network tests are skipped unless the Docker databases are running |
 | `pnpm typecheck` | Checks types |
 | `pnpm lint` | Checks code style |
 | `pnpm db:generate` | Creates a migration after you change Quarry's own tables |

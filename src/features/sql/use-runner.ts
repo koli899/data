@@ -5,13 +5,13 @@ import { toast } from "sonner";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import type { QueryResult } from "@/shared/query";
-import { classify } from "@/shared/sql";
+import { classify, type Dialect } from "@/shared/sql";
 import { useRuns, useSql, type Failure } from "@/stores/sql";
 import { locate } from "./editor";
 
 export type Target = { text: string; start: number };
 
-export function useRunner(connectionId: string) {
+export function useRunner(connectionId: string, dialect: Dialect) {
   const client = useQueryClient();
   const put = useRuns((s) => s.put);
 
@@ -19,7 +19,7 @@ export function useRunner(connectionId: string) {
     if (useRuns.getState().runs[tab.id]?.status === "running") return;
     const { limit, timeoutMs } = useSql.getState();
     const runId = crypto.randomUUID();
-    const kind = classify(target.text);
+    const kind = classify(target.text, dialect);
     put(tab.id, { status: "running", runId, startedAt: Date.now(), sql: target.text });
     // A tab can be cleared or run again while the answer is on its way.
     const current = () => { const now = useRuns.getState().runs[tab.id]; return now?.status === "running" && now.runId === runId; };
@@ -28,7 +28,7 @@ export function useRunner(connectionId: string) {
       if (current()) put(tab.id, { status: "done", sql: target.text, result });
       if (!kind.readOnly) {
         void client.invalidateQueries({ queryKey: keys.browse(connectionId) });
-        if (/^(create|alter|drop|comment|truncate)$/.test(kind.verb)) void client.invalidateQueries({ queryKey: keys.snapshot(connectionId) });
+        if (/^(create|alter|drop|comment|truncate|rename)$/.test(kind.verb)) void client.invalidateQueries({ queryKey: keys.snapshot(connectionId) });
       }
     } catch (error) {
       const sql = error instanceof ApiError ? error.detail.sql : undefined;
@@ -39,7 +39,7 @@ export function useRunner(connectionId: string) {
       if (current()) put(tab.id, { status: "failed", sql: target.text, failure });
     }
     void client.invalidateQueries({ queryKey: ["history"] });
-  }, [client, connectionId, put]);
+  }, [client, connectionId, dialect, put]);
 
   const cancel = useCallback(async (tabId: string) => {
     const now = useRuns.getState().runs[tabId];

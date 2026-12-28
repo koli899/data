@@ -64,6 +64,9 @@ export function linkCounts(snapshot: DatabaseSnapshot, id: string) {
   };
 }
 
+/** The schema a bare table name refers to. */
+export const homeSchema = (snapshot: DatabaseSnapshot) => (snapshot.engine === "mysql" || snapshot.engine === "mariadb" ? snapshot.database : "public");
+
 /** Stable colour per schema: it follows the schema, never its rank or filter. */
 export function schemaColor(order: string[], schema: string): string {
   const i = order.indexOf(schema);
@@ -85,7 +88,7 @@ export function findIssues(snapshot: DatabaseSnapshot): Finding[] {
   const findings: Finding[] = [
     {
       id: "no-pk", severity: "warn", title: "Tables without a primary key",
-      why: "Rows can't be addressed individually, and logical replication can't update them.",
+      why: snapshot.engine === "mysql" ? "Rows can't be addressed individually, and InnoDB has to invent a hidden key for each one." : "Rows can't be addressed individually, and logical replication can't update them.",
       items: base.filter((t) => !t.primaryKey.length).map((t) => ({ tableId: t.id, label: t.id })),
     },
     {

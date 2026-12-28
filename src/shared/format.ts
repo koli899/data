@@ -36,7 +36,10 @@ export function formatRelative(iso: string, now = Date.now()): string {
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
+/** MySQL spells out every value in the type of an enum, which can run to hundreds of characters. */
+export const typeName = (type: string) => type.replace(/^(enum|set)\([\s\S]*\)/i, "$1");
+
 /** Compact spelling of a type for tight spaces. */
 export const shortType = (type: string) =>
-  type.replace("timestamp with time zone", "timestamptz").replace("timestamp without time zone", "timestamp").replace("time without time zone", "time")
+  typeName(type).replace("timestamp with time zone", "timestamptz").replace("timestamp without time zone", "timestamp").replace("time without time zone", "time")
     .replace("character varying", "varchar").replace(/^character\b/, "char").replace("double precision", "float8").replace(/^"?[\w ]+"?\.(?=[\w"])/, "");

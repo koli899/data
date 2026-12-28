@@ -27,8 +27,8 @@ export interface DatabaseAdapter {
   count(table: TableMeta, spec: CountSpec): Promise<CountResult>;
   /** One full row by primary key, without cell truncation. */
   row(table: TableMeta, key: Record<string, string>): Promise<{ columns: ResultColumn[]; row: Cell[] | null }>;
-  /** Source of a view. Tables are described from metadata instead. */
-  viewDefinition(table: TableMeta): Promise<string | null>;
+  /** The SQL behind a view or table, or null when the engine can't tell. Tables are then rebuilt from metadata. */
+  definition(table: TableMeta): Promise<string | null>;
   stream(table: TableMeta, spec: ExportSpec, signal: AbortSignal): AsyncGenerator<{ columns: ResultColumn[]; rows: Cell[][] }>;
   execute(spec: QuerySpec, signal: AbortSignal): Promise<QueryResult>;
   close(): Promise<void>;

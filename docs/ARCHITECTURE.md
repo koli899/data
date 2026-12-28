@@ -44,7 +44,17 @@ Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/
 3. Set `available: true` for the engine in `src/shared/engines.ts`. Until then the form shows it as Planned.
 4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode.
 
-The remaining engine-specific code outside the adapter is SQL text handling (`src/shared/sql.ts`, `src/shared/ddl.ts`) and completion (`src/features/sql/completion.ts`), which assume PostgreSQL's dialect. MongoDB also needs a different query editor, because it doesn't use SQL.
+Outside the adapter, the code that differs between engines takes a `Dialect` (`src/shared/sql.ts`), which is `postgres` or `mysql`. It covers splitting and classifying scripts, quoting, chart queries (`src/shared/chart.ts`, `src/shared/chart-mysql.ts`), the schema designer (`src/shared/design.ts`) and completion (`src/features/sql/completion.ts`). An engine that speaks another kind of SQL needs a new dialect in each of those. MongoDB also needs a different query editor, because it doesn't use SQL.
+
+### How MySQL differs from PostgreSQL
+
+- **Schemas:** a schema is a database. The snapshot holds the connected database and any other one that a foreign key or view reaches from it. The rest are listed as siblings.
+- **Reading only:** the session sets `transaction_read_only` and each statement runs in `START TRANSACTION READ ONLY`.
+- **Stopping a query:** MySQL's own time limit only covers `SELECT`, so the executor also keeps a timer and sends `KILL QUERY` from a second connection.
+- **Large results:** there is no cursor to read through, so `sql_select_limit` and the row limit stop the server early.
+- **Table definitions:** they come from `SHOW CREATE TABLE`. For PostgreSQL they are rebuilt from the snapshot (`src/shared/ddl.ts`).
+- **Versions:** MySQL 8.0.16 is the oldest that works. Older servers, MariaDB and TiDB are refused with a message that says so. The tests have run against 8.0.16, 8.0.19, 8.4 and 9.7. To try another server that holds the sample data, set `MYSQL_TEST_PORT`.
+- **View dependencies:** early 8.0 releases hide them from ordinary users, so there they are read from `SHOW CREATE VIEW`.
 
 ## Security
 
@@ -57,15 +67,15 @@ The remaining engine-specific code outside the adapter is SQL text handling (`sr
 | Unwanted writes | Read-only transactions by default. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
 | SQL injection | Values are always parameters, and names are checked against the snapshot and quoted. The driver accepts one statement at a time |
 | Runaway queries | Time limits on every statement, row limits on results, four connections per pool, and real cancellation on the database server |
-| One user's session settings affecting another | Every session ends with `ROLLBACK` and `DISCARD ALL` |
+| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL |
 | Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served from Quarry, not a CDN |
 
 Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `QUARRY_TRUST_PROXY`, everyone shares one sign-in rate limit, because Quarry can't tell visitors apart.
 
 ## Staying fast on large databases
 
-- **Rows:** pages are fetched from the server. In the default order, the next page continues from the last key, so it costs the same at any depth. With a custom sort, or when you jump to a page number, PostgreSQL has to skip rows, which gets slower the further you go.
-- **Counts:** large tables show PostgreSQL's estimate, marked "about". Filtered counts are exact when they finish in time.
+- **Rows:** pages are fetched from the server. In the default order, the next page continues from the last key, so it costs the same at any depth. With a custom sort, or when you jump to a page number, the database has to skip rows, which gets slower the further you go.
+- **Counts:** large tables show the database's own estimate, marked "about". Filtered counts are exact when they finish in time.
 - **Long values:** cells are cut to 1,000 characters in the grid. The full value loads when you open the row.
 - **Export:** rows are streamed through a cursor, so an export doesn't have to fit in memory.
 - **Diagrams:** layout runs in a worker. Above 60 tables, related tables are grouped into clusters and only relationships inside a cluster get routed lines.

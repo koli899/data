@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { indexSnapshot, schemaColor } from "@/shared/derive";
 import { formatBytes, formatCompact, plural, shortType } from "@/shared/format";
 import type { DatabaseSnapshot, RelationMeta, TableMeta } from "@/shared/metadata";
-import { qualified, quoteIdent } from "@/shared/sql";
+import { dialectOf, qualified, quoteIdent } from "@/shared/sql";
 import { useDiagram, type Picked } from "@/stores/diagram";
 
 type Common = { snapshot: DatabaseSnapshot; connectionId: string; onCenter: (id: string) => void; onFocus: (id: string) => void; onHide?: (id: string) => void };
@@ -96,7 +96,7 @@ function TableDetails({ table, snapshot, connectionId, onCenter, onFocus, onHide
                 <li key={c.name} className="flex h-6 items-center gap-2 text-xs">
                   {primary ? <KeyRound aria-label="Primary key" className="size-3.5 shrink-0 text-copper" /> : foreign ? <ArrowUpRight aria-label="Foreign key" className="size-3.5 shrink-0 text-verdigris" /> : <TypeGlyph family={c.family} />}
                   <span className={cn("truncate", (primary || foreign) && "font-medium")} title={c.comment ?? undefined}>{c.name}</span>
-                  <span className="ml-auto shrink-0 truncate pl-2 font-mono text-2xs text-ink-3">{shortType(c.type)}{c.nullable && "?"}</span>
+                  <span className="ml-auto max-w-[60%] shrink-0 truncate pl-2 font-mono text-2xs text-ink-3">{shortType(c.type)}{c.nullable && "?"}</span>
                 </li>
               );
             })}
@@ -110,8 +110,9 @@ function TableDetails({ table, snapshot, connectionId, onCenter, onFocus, onHide
 const joinSql = (snapshot: DatabaseSnapshot, r: RelationMeta) => {
   const { tables } = indexSnapshot(snapshot);
   const source = tables.get(r.source)!, target = tables.get(r.target)!;
-  const on = r.sourceColumns.map((c, i) => `s.${quoteIdent(c)} = t.${quoteIdent(r.targetColumns[i])}`).join(" AND ");
-  return `SELECT *\nFROM ${qualified(source.schema, source.name)} AS s\n${r.optional ? "LEFT JOIN" : "JOIN"} ${qualified(target.schema, target.name)} AS t ON ${on}\nLIMIT 100;`;
+  const dialect = dialectOf(snapshot.engine);
+  const on = r.sourceColumns.map((c, i) => `s.${quoteIdent(c, dialect)} = t.${quoteIdent(r.targetColumns[i], dialect)}`).join(" AND ");
+  return `SELECT *\nFROM ${qualified(source.schema, source.name, dialect)} AS s\n${r.optional ? "LEFT JOIN" : "JOIN"} ${qualified(target.schema, target.name, dialect)} AS t ON ${on}\nLIMIT 100;`;
 };
 
 function RelationDetails({ relation: r, snapshot, connectionId, onCenter }: Common & { relation: RelationMeta }) {

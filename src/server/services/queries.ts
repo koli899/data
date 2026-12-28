@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq, like, lte, type SQL } from "drizzle-orm";
 import type { HistoryEntry, QueryResult, QuerySpec, SavedQuery } from "@/shared/query";
-import { classify, redactSecrets, splitStatements } from "@/shared/sql";
+import { classify, dialectOf, redactSecrets, splitStatements } from "@/shared/sql";
+import type { EngineId } from "@/shared/metadata";
 import { db } from "../db/client";
 import { queryHistory, savedQueries } from "../db/schema";
 import { AppError } from "../http/errors";
@@ -13,11 +14,16 @@ import { forgetSnapshot } from "./metadata";
 const running: Map<string, AbortController> = ((globalThis as { __quarryRuns?: Map<string, AbortController> }).__quarryRuns ??= new Map());
 const HISTORY_KEEP = 2_000;
 
+/** Runs cancelled before they got here. A slow network can deliver the two requests in the wrong order. */
+const cancelledEarly: Map<string, number> = ((globalThis as { __quarryCancelled?: Map<string, number> }).__quarryCancelled ??= new Map());
+const EARLY_MS = 60_000, EARLY_MAX = 500;
+
 export async function runQuery(userId: string, connectionId: string, spec: QuerySpec, requestSignal: AbortSignal, ip: string): Promise<QueryResult> {
   const row = ownedConnection(userId, connectionId);
-  const statements = splitStatements(spec.sql);
+  const dialect = dialectOf(row.engine as EngineId);
+  const statements = splitStatements(spec.sql, dialect);
   if (statements.length !== 1) throw new AppError("invalid", "Run one statement at a time.");
-  const kind = classify(spec.sql);
+  const kind = classify(spec.sql, dialect);
 
   if (spec.mode === "write") {
     if (!row.allowWrites || row.isSample) {
@@ -31,6 +37,7 @@ export async function runQuery(userId: string, connectionId: string, spec: Query
   const key = `${userId}:${spec.runId}`;
   if (running.has(key)) throw new AppError("conflict", "This query is already running.");
   running.set(key, controller);
+  if (cancelledEarly.delete(key)) controller.abort();
   const started = performance.now();
   const record = (entry: Pick<HistoryEntry, "status" | "error" | "rowCount">) => {
     if (spec.source === "chart") return;
@@ -46,7 +53,7 @@ export async function runQuery(userId: string, connectionId: string, spec: Query
     record({ status: "ok", error: null, rowCount: result.affected ?? (kind.readOnly ? result.rows.length : null) });
     if (spec.mode === "write" && !kind.readOnly) {
       audit({ userId, action: "query.write", target: connectionId, detail: kind.verb, ip });
-      if (/^(create|alter|drop|comment|truncate)$/.test(kind.verb)) forgetSnapshot(connectionId);
+      if (/^(create|alter|drop|comment|truncate|rename)$/.test(kind.verb)) forgetSnapshot(connectionId);
     }
     return result;
   } catch (error) {
@@ -64,8 +71,13 @@ function shiftPosition(error: unknown, by: number) {
 }
 
 export function cancelQuery(userId: string, runId: string) {
-  const controller = running.get(`${userId}:${runId}`);
+  const key = `${userId}:${runId}`;
+  const controller = running.get(key);
   controller?.abort();
+  if (!controller) {
+    for (const [old, at] of cancelledEarly) if (cancelledEarly.size >= EARLY_MAX || Date.now() - at > EARLY_MS) cancelledEarly.delete(old); else break;
+    cancelledEarly.set(key, Date.now());
+  }
   return { cancelled: Boolean(controller) };
 }
 

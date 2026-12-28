@@ -20,6 +20,7 @@ import { downloadText, safeName } from "@/lib/download";
 import { useMedia, useUrlState } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { ResultColumn } from "@/shared/browse";
+import { dialectOf } from "@/shared/sql";
 import { AGGREGATES, BUCKETS, chartSpec, chartSql, guessShape, isTimeColumn, missing, SCATTER_POINTS, shape, addUp, suggestCharts, type Aggregate, type Bucket, type ChartData, type ChartSpec, type ChartType } from "@/shared/chart";
 import { indexSnapshot } from "@/shared/derive";
 import { formatDuration, formatNumber, plural } from "@/shared/format";
@@ -119,7 +120,7 @@ function TypePicker({ value, onChange, types = TYPES }: { value: ChartType; onCh
 function Builder({ snapshot, connectionId, spec, onChange }: { snapshot: DatabaseSnapshot; connectionId: string; spec: ChartSpec; onChange: (spec: ChartSpec | null) => void }) {
   const table = indexSnapshot(snapshot).tables.get(spec.table)!;
   const problem = missing(spec, table);
-  const sql = problem ? null : chartSql(spec, table);
+  const sql = problem ? null : chartSql(spec, table, dialectOf(snapshot.engine));
   const x = table.columns.find((c) => c.name === spec.x);
   const time = isTimeColumn(x);
   const numbers = table.columns.filter((c) => c.family === "number");

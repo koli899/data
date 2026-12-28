@@ -1,7 +1,9 @@
 # Optional: throwaway databases for trying real network connections and for the
 # integration tests. Quarry itself doesn't need them.
-#   docker compose up -d
+#   docker compose up -d            (all of them)
+#   docker compose up -d postgres   (just one)
 #   postgresql://quarry_reader:reader-password@localhost:55432/tidewater
+#   mysql://quarry_reader:reader-password@localhost:53306/tidewater
 name: quarry-dev
 services:
   postgres:
@@ -24,3 +26,23 @@ services:
       interval: 2s
       timeout: 3s
       retries: 40
+
+  mysql:
+    image: mysql:8.4
+    # Small on purpose: this is a test server, not a tuned one.
+    command: ["mysqld", "--innodb-buffer-pool-size=64M", "--innodb-redo-log-capacity=16M", "--innodb-flush-log-at-trx-commit=2", "--performance-schema=OFF", "--skip-log-bin", "--mysqlx=OFF", "--max-connections=40"]
+    ports: ["127.0.0.1:53306:3306"]
+    environment:
+      MYSQL_ROOT_PASSWORD: root-password
+      MYSQL_DATABASE: tidewater
+    volumes:
+      - ./sample/mysql/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+      - ./sample/mysql/data.sql:/docker-entrypoint-initdb.d/2-data.sql:ro
+      - ./sample/mysql/dev-roles.sql:/docker-entrypoint-initdb.d/3-roles.sql:ro
+    mem_limit: 512m
+    healthcheck:
+      # The first start seeds the data without a TCP listener, so an answer here means it's ready.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 90

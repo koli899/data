@@ -6,7 +6,7 @@ import type { NextConfig } from "next";
  */
 const nextConfig: NextConfig = {
   // Native bindings, WASM and drivers load through Node instead of the bundler.
-  serverExternalPackages: ["better-sqlite3", "pg", "@electric-sql/pglite"],
+  serverExternalPackages: ["better-sqlite3", "pg", "mysql2", "@electric-sql/pglite"],
   poweredByHeader: false,
   // The floating dev badge covers the sidebar.
   devIndicators: false,
