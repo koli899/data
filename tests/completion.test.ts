@@ -20,6 +20,10 @@ describe("SQL completion", () => {
     const scope = tablesInScope(snapshot, 'select * from sales.orders as o, users u join "sales"."carriers" on true where 1=1');
     expect(scope.map((s) => [s.alias, s.table.id])).toEqual([["o", "sales.orders"], ["u", "public.users"], ["carriers", "sales.carriers"]]);
   });
+  it("sees every table when none has an alias", () => {
+    expect(tablesInScope(snapshot, "select * from sales.orders join users on true left join sales.carriers on true").map((s) => s.alias)).toEqual(["orders", "users", "carriers"]);
+    expect(at("select * from sales.orders join users on |")[0].insert).toBe("orders.user_id = users.id");
+  });
   it("offers columns after an alias, quoting where needed", () => {
     const items = at("select o.| from sales.orders o");
     expect(items.map((i) => i.insert)).toEqual(["id", "user_id", '"Total Paid"']);

@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { complete, tablesInScope } from "@/features/sql/completion";
+import { readableView } from "@/server/adapters/mysql";
+import { parseConnectionUrl } from "@/shared/connection";
+import { checkDraft, draftSql, newColumn, newTable, type Draft } from "@/shared/design";
+import type { ColumnMeta, DatabaseSnapshot, TableMeta } from "@/shared/metadata";
+import { classify, quoteIdent, quoteText, redactSecrets, splitStatements, stripComments } from "@/shared/sql";
+
+const split = (sql: string) => splitStatements(sql, "mysql").map((s) => s.text);
+const kind = (sql: string) => classify(sql, "mysql");
+
+describe("reading MySQL scripts", () => {
+  it("knows its comments and strings", () => {
+    expect(split("SELECT 1; # not; this\nSELECT 'it\\'s; one', \"a;b\", `c;d`; -- nor; this\nSELECT 5--3;")).toEqual(["SELECT 1", "# not; this\nSELECT 'it\\'s; one', \"a;b\", `c;d`", "-- nor; this\nSELECT 5--3"]);
+    // Block comments don't nest here, unlike in PostgreSQL.
+    expect(split("/* a /* b */ SELECT 1; SELECT 2")).toHaveLength(2);
+    expect(split("SELECT '\\\\'; SELECT 2")).toEqual(["SELECT '\\\\'", "SELECT 2"]);
+    expect(split("# only a comment\n;;")).toEqual([]);
+    expect(stripComments("SELECT 1 # x\n, '#y'", "mysql")).toBe("SELECT 1  \n, '#y'");
+  });
+
+  it("keeps a routine whole, with or without DELIMITER", () => {
+    const body = "CREATE PROCEDURE p()\nBEGIN\n  DECLARE n INT;\n  IF n > 1 THEN SELECT CASE n WHEN 1 THEN 2 END; END IF;\n  CASE n WHEN 1 THEN SELECT 1; END CASE;\n  WHILE n > 0 DO SET n = n - 1; END WHILE;\n  BEGIN SELECT 'end;'; END;\nEND";
+    expect(split(`${body};\nSELECT 1;`)).toEqual([body, "SELECT 1"]);
+    const script = `SELECT 0;\nDELIMITER $$\n${body}$$\ndelimiter ;\nSELECT 1; SELECT 2`;
+    const parts = splitStatements(script, "mysql");
+    expect(parts.map((p) => p.text)).toEqual(["SELECT 0", body, "SELECT 1", "SELECT 2"]);
+    for (const p of parts) expect(script.slice(p.start, p.end)).toBe(p.text);
+    // What the editor cut out is checked again by the server, on its own.
+    expect(split(parts[1].text)).toEqual([body]);
+    expect(split("BEGIN; UPDATE t SET a = 1; COMMIT;")).toHaveLength(3);
+    expect(split("SELECT CASE WHEN a THEN 1 END FROM t; SELECT 2")).toHaveLength(2);
+    expect(split("CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1; SELECT 2")).toHaveLength(2);
+  });
+
+  it("tells reading from writing", () => {
+    for (const sql of ["SELECT 1", "(SELECT 1) UNION (SELECT 2)", "WITH a AS (SELECT 1) SELECT * FROM a", "TABLE t", "SHOW CREATE TABLE t", "DESCRIBE t", "desc t", "EXPLAIN DELETE FROM t", "SELECT 'x INTO OUTFILE y'", "SELECT `into` FROM t", "SELECT REPLACE(a, 'b', 'c'), INSERT(a, 1, 1, 'x') FROM t"]) expect(kind(sql).readOnly, sql).toBe(true);
+    for (const sql of ["DELETE FROM t", "REPLACE INTO t VALUES (1)", "SELECT 1 INTO OUTFILE '/tmp/x'", "SELECT 1 INTO @a", "TABLE t INTO DUMPFILE 'x'", "SELECT * FROM t FOR UPDATE", "SELECT * FROM t LOCK IN SHARE MODE", "SELECT * FROM t FOR SHARE", "WITH a AS (SELECT 1) UPDATE t SET b = 1", "CALL p()", "DO SLEEP(1)", "SET @a = 1", "HANDLER t OPEN", "SELECT 1 /*!99999 ' */ INTO OUTFILE '/tmp/x'", "/*!50000 DROP TABLE t */", "EXPLAIN ANALYZE DELETE FROM t", "KILL 5", ""]) expect(kind(sql).readOnly, sql).toBe(false);
+    expect(kind("SELECT 1").cursorable).toBe(true);
+    expect(kind("SHOW TABLES").cursorable).toBe(false);
+    expect(kind("DELETE FROM t").destructive).toBe(true);
+    expect(kind("DELETE FROM t WHERE a = 1 # where").destructive).toBe(false);
+    expect(kind("/*!40000 DROP TABLE t */").destructive).toBe(true);
+  });
+
+  it("quotes names and text", () => {
+    expect(["orders", "Order_Items", "order", "RANK", "2fa", "a b", "we`ird"].map((n) => quoteIdent(n, "mysql"))).toEqual(["orders", "Order_Items", "`order`", "`RANK`", "`2fa`", "`a b`", "`we``ird`"]);
+    expect(quoteText("it's \\ here", "mysql")).toBe("'it''s \\\\ here'");
+  });
+
+  it("hides passwords", () => {
+    for (const sql of ["CREATE USER a IDENTIFIED BY 'hunter2'", "ALTER USER a IDENTIFIED WITH caching_sha2_password BY \"hunter2\"", "SET PASSWORD FOR 'a'@'%' = 'hunter2'", "CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD='hunter2'", "ALTER USER a IDENTIFIED BY 'x' REPLACE 'hunter2'", "CREATE USER a IDENTIFIED BY 'hun\\'ter2 hunter2'"]) {
+      expect(redactSecrets(sql), sql).not.toContain("hunter2");
+      expect(redactSecrets(sql)).toContain("'***'");
+    }
+    expect(redactSecrets("SELECT REPLACE('a', 'b', 'c')")).toBe("SELECT REPLACE('a', 'b', 'c')");
+  });
+
+  it("reads MySQL connection URLs", () => {
+    expect(parseConnectionUrl("mysql://ana:p@ss@db.example.com/shop?ssl-mode=REQUIRED")).toMatchObject({ engine: "mysql", port: 3306, password: "p@ss", database: "shop", sslMode: "require" });
+    const mode = (query: string) => parseConnectionUrl(`mysql://u:p@h/d?${query}`)?.sslMode;
+    expect([mode("sslmode=VERIFY_IDENTITY"), mode("ssl-mode=DISABLED"), mode("ssl-mode=PREFERRED"), mode('ssl={"rejectUnauthorized":true}'), mode("charset=utf8mb4")]).toEqual(["verify-full", "disable", "prefer", "verify-full", null]);
+  });
+});
+
+const column = (name: string, type = "int unsigned", over: Partial<ColumnMeta> = {}): ColumnMeta => ({ name, position: 1, type, family: "number", nullable: false, default: null, generated: null, identity: false, enumValues: null, comment: null, ...over });
+const table = (schema: string, name: string, columns: ColumnMeta[]): TableMeta => ({ id: `${schema}.${name}`, schema, name, kind: "table", comment: null, rowEstimate: 10, sizeBytes: 0, indexBytes: 0, partitions: 0, columns, primaryKey: ["id"], indexes: [], constraints: [], junction: false });
+const shop: DatabaseSnapshot = {
+  engine: "mysql", version: "8.4.0", database: "shop", user: "a", sizeBytes: 0, isReplica: false, capturedAt: "", schemas: [{ name: "shop", comment: null }, { name: "Stock", comment: null }],
+  tables: [table("shop", "Orders", [column("id"), column("group"), column("customer_id")]), table("shop", "customers", [column("id")]), table("Stock", "items", [column("id")])],
+  relations: [{ id: "r", name: "r", source: "shop.Orders", sourceColumns: ["customer_id"], target: "shop.customers", targetColumns: ["id"], cardinality: "one-to-many", optional: false, onUpdate: "NO ACTION", onDelete: "NO ACTION", indexed: true }],
+  dependencies: [], siblings: [{ name: "shop", sizeBytes: 0, current: true }, { name: "crm", sizeBytes: 0, current: false }],
+};
+
+describe("suggesting MySQL", () => {
+  const labels = (sql: string) => complete(shop, sql, sql.length);
+  it("names tables the way this database would", () => {
+    const tables = labels("SELECT * FROM ").filter((s) => s.kind === "table");
+    // The open database needs no prefix, the other one does.
+    expect(tables.map((s) => s.insert)).toEqual(["Orders", "customers", "Stock.items"]);
+    expect(complete(shop, "SELECT o. FROM `Orders` o", 9).map((s) => s.insert)).toEqual(["id", "`group`", "customer_id"]);
+    expect(tablesInScope(shop, "SELECT * FROM `shop`.orders JOIN Stock.items i").map((s) => [s.alias, s.table.id])).toEqual([["Orders", "shop.Orders"], ["i", "Stock.items"]]);
+  });
+  it("offers foreign keys and MySQL's own functions", () => {
+    expect(labels("SELECT * FROM Orders o JOIN customers c ON ")[0].insert).toBe("o.customer_id = c.id");
+    const names = new Set(labels("SELECT ").map((s) => s.label));
+    expect([names.has("GROUP_CONCAT"), names.has("IFNULL"), names.has("ILIKE"), names.has("string_agg")]).toEqual([true, true, false, false]);
+  });
+});
+
+describe("designing for MySQL", () => {
+  it("writes MySQL and checks its rules", () => {
+    const t = newTable({ tables: [], relations: [] }, "crm", { x: 0, y: 0 }, "mysql");
+    t.columns.push(newColumn({ name: "customer_id", type: "int" }), newColumn({ name: "slug", type: "text", unique: true }), newColumn({ name: "key", type: "enum('a','b''c')", default: "'a'" }), newColumn({ name: "doc", type: "json", default: "json_object()" }));
+    const customers = { id: "c", schema: "shop", name: "customers", x: 0, y: 0, existing: true, columns: [newColumn({ name: "id", type: "int unsigned", primary: true, existing: true })] };
+    const draft: Draft = { tables: [t, customers], relations: [{ id: "r", source: t.id, sourceColumn: t.columns[2].id, target: "c", targetColumn: customers.columns[0].id, onDelete: "CASCADE" }] };
+    expect(draftSql(draft, shop)).toBe([
+      "CREATE TABLE crm.new_table (\n  id bigint unsigned AUTO_INCREMENT PRIMARY KEY,\n  created_at datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,\n  customer_id int,\n  slug text UNIQUE,\n  `key` enum('a','b''c') DEFAULT 'a',\n  doc json DEFAULT (json_object())\n);",
+      "ALTER TABLE crm.new_table\n  ADD FOREIGN KEY (customer_id) REFERENCES shop.customers (id) ON DELETE CASCADE;",
+    ].join("\n\n"));
+    expect(checkDraft(draft, shop).map((p) => p.text)).toEqual([
+      "new_table.slug is text, which can't be a key. Use a type with a length, such as varchar(255).",
+      "new_table.customer_id is int, but customers.id is int unsigned. They must be the same type.",
+    ]);
+    const fresh = { ...t, schema: "brand new" };
+    expect(draftSql({ tables: [fresh], relations: [] }, shop)).toMatch(/^CREATE DATABASE `brand new`;/);
+    t.columns.push(newColumn({ name: "bad", type: "enum('a'); DROP TABLE x" }));
+    expect(checkDraft({ tables: [t], relations: [] }, shop).map((p) => p.text)).toContain("new_table.bad needs a valid type.");
+  });
+});
+
+describe("showing MySQL", () => {
+  it("lays out a view's query without touching its text", () => {
+    const stored = "CREATE ALGORITHM=UNDEFINED DEFINER=`a`@`%` SQL SECURITY DEFINER VIEW `v` AS select `p`.`id` AS `id`,sum(`i`.`n`) AS `n, from here`,extract(year from `p`.`at`) AS `y` from ((`p` join `i` on((`i`.`p` = `p`.`id`))) left join `l` on((`l`.`id` = 'x join y'))) where (`p`.`a` in (select 1 from `z`)) group by `p`.`id`,`y`";
+    const shown = readableView(stored);
+    expect(shown).toBe("select `p`.`id` AS `id`,\n  sum(`i`.`n`) AS `n, from here`,\n  extract(year from `p`.`at`) AS `y`\nfrom ((`p`\n  join `i` on((`i`.`p` = `p`.`id`)))\n  left join `l` on((`l`.`id` = 'x join y')))\nwhere (`p`.`a` in (select 1 from `z`))\ngroup by `p`.`id`, `y`;");
+    expect(stored.replace(/\s/g, "")).toContain(shown.slice(0, -1).replace(/\s/g, ""));
+  });
+});

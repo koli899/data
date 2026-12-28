@@ -12,6 +12,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { tableHref, useActiveConnection } from "@/lib/hooks";
 import { useRefreshSnapshot, useSnapshot } from "@/lib/queries";
 import { rankMatches } from "@/lib/search";
+import { typeName } from "@/shared/format";
 import { useUi } from "@/stores/ui";
 import { ALL_NAV } from "./nav";
 
@@ -69,7 +70,7 @@ function PaletteBody({ close }: { close: () => void }) {
     ];
     const objects: Entry[] = !snapshot || !id ? [] : [
       ...snapshot.tables.map((t) => ({ id: `t:${t.id}`, group: "Tables", label: t.name, hint: t.schema, icon: <KindGlyph kind={t.kind} className="size-4" />, run: go(tableHref(id, t.id)) })),
-      ...snapshot.tables.flatMap((t) => t.columns.map((c) => ({ id: `f:${t.id}:${c.name}`, group: "Columns", label: c.name, hint: `${t.id} · ${c.type}`, icon: <TypeGlyph family={c.family} className="size-4" />, run: go(tableHref(id, t.id, { tab: "structure" })) }))),
+      ...snapshot.tables.flatMap((t) => t.columns.map((c) => ({ id: `f:${t.id}:${c.name}`, group: "Columns", label: c.name, hint: `${t.id} · ${typeName(c.type)}`, icon: <TypeGlyph family={c.family} className="size-4" />, run: go(tableHref(id, t.id, { tab: "structure" })) }))),
     ];
     return { base, objects };
   }, [connection, connections, snapshot, refresh, router]);

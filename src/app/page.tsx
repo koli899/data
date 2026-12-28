@@ -36,7 +36,7 @@ const TIMINGS = [
 
 const EXTRAS = [
   { icon: Search, title: "Jump anywhere", text: "Ctrl K finds any table, column or page." },
-  { icon: Gauge, title: "Explain a query", text: "See how PostgreSQL plans to run it before you do." },
+  { icon: Gauge, title: "Explain a query", text: "See how your database plans to run it before you do." },
   { icon: Save, title: "Saved queries", text: "Keep the ones you come back to, next to the editor." },
   { icon: FileClock, title: "Query history", text: "What you ran, how long it took and what went wrong." },
   { icon: Download, title: "CSV and JSON export", text: "All the rows that match your filter, not just the page." },
@@ -52,11 +52,10 @@ const SAFEGUARDS = [
   ["The network is fenced", "A hosted copy refuses private and internal addresses unless you allow them, and records every connection change and write."],
 ];
 
-const works = ENGINES.filter((e) => e.available).map((e) => e.label).join(", ");
-const planned = ENGINES.filter((e) => !e.available).map((e) => e.label).join(", ").replace(/, ([^,]*)$/, " and $1");
+const names = (available: boolean) => ENGINES.filter((e) => e.available === available).map((e) => e.label).join(", ").replace(/, ([^,]*)$/, " and $1");
 const QUESTIONS = [
   ["Can it change my database?", "Not unless you let it. Every connection starts read-only. If you turn writing on, each statement that changes something still asks first. For a database that matters, also connect with a role that can only read."],
-  ["Which databases does it work with?", `${works} today. ${planned} are planned, and the connection form says so.`],
+  ["Which databases does it work with?", `${names(true)} today. MySQL needs version 8.0.16 or later. ${names(false)} are planned, and the connection form says so.`],
   ["Do I need a database to try it?", "No. Every account can open a sample database: a made-up coffee importer with 22 tables and 180,000 rows, running on real PostgreSQL."],
   ["Does it copy my data?", `No. ${BRAND.name} reads the structure to draw it, and reads rows when you open them. It keeps your connections, saved queries and query history, and nothing else from your database.`],
   ["Will it cope with a big schema?", "Yes. Rows come a page at a time from the database, and large diagrams are grouped so related tables stay together. We’ve tried it with 320 tables."],
@@ -96,7 +95,7 @@ export default async function LandingPage() {
           <div className={`${wrap} grid w-full items-center gap-x-10 gap-y-10 pb-12 pt-[clamp(2rem,5vh,3.75rem)] lg:grid-cols-2 lg:pb-[clamp(2rem,5vh,3.75rem)]`}>
             <div>
               <h1 className="rise max-w-[13ch] text-balance text-[clamp(2.65rem,5.6vw,5rem)] font-semibold leading-[0.98] tracking-[-0.045em]">{BRAND.tagline}</h1>
-              <p className="rise mt-6 max-w-[44ch] text-pretty text-lg text-ink-2 [animation-delay:80ms] md:text-xl md:leading-relaxed">Connect a PostgreSQL database and {BRAND.name} draws it for you: schemas, tables, keys and the relationships between them, with the records one click below.</p>
+              <p className="rise mt-6 max-w-[44ch] text-pretty text-lg text-ink-2 [animation-delay:80ms] md:text-xl md:leading-relaxed">Connect a PostgreSQL or MySQL database and {BRAND.name} draws it for you: schemas, tables, keys and the relationships between them, with the records one click below.</p>
               <div className="rise mt-8 flex flex-wrap items-center gap-3 [animation-delay:160ms]">
                 <Button asChild variant="primary" size="lg"><Link href={start.href}>{start.label} <ArrowRight /></Link></Button>
                 <Button asChild size="lg"><a href="#explorer">See what it does</a></Button>

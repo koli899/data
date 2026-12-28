@@ -17,10 +17,11 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { box, End, relationPath } from "@/features/diagram/edges";
 import { useMedia } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
-import { indexSnapshot, schemaColor } from "@/shared/derive";
+import { homeSchema, indexSnapshot, schemaColor } from "@/shared/derive";
 import { addReference, checkDraft, connect, draftSql, EMPTY_DRAFT, importedRelations, importTable, newTable, type Draft, type DraftRelation, type DraftTable } from "@/shared/design";
 import { plural, shortType } from "@/shared/format";
 import { isView, type DatabaseSnapshot } from "@/shared/metadata";
+import { dialectOf } from "@/shared/sql";
 import { useDesign } from "@/stores/design";
 import { arrange } from "./arrange";
 import { RelationEditor, TableEditor } from "./editors";
@@ -57,7 +58,7 @@ const DraftNode = memo(function DraftNode({ data: { table, color }, selected }: 
             <Handle id={c.id} type="target" position={Position.Left} className={cn(handle, "!-left-[5px]")} />
             {c.primary ? <KeyRound aria-label="Primary key" className="size-3.5 shrink-0 text-copper" /> : linked.has(c.id) ? <ArrowUpRight aria-label="Foreign key" className="size-3.5 shrink-0 text-verdigris" /> : <span className="flex size-3.5 shrink-0 items-center justify-center"><span className="size-1 rounded-full bg-ink-3/50" /></span>}
             <span className={cn("truncate", c.primary && "font-medium", !c.existing && table.existing && "font-medium text-verdigris")}>{c.name || <span className="text-danger">No name</span>}</span>
-            <span className="ml-auto max-w-[7rem] shrink-0 truncate pl-2 font-mono text-2xs text-ink-3">{shortType(c.type)}{c.nullable && !c.primary && "?"}</span>
+            <span className="ml-auto max-w-[8.5rem] shrink-0 truncate pl-2 font-mono text-2xs text-ink-3">{shortType(c.type)}{c.nullable && !c.primary && "?"}</span>
             <Handle id={c.id} type="source" position={Position.Right} className={cn(handle, "!-right-[5px]")} />
           </li>
         ))}
@@ -131,8 +132,8 @@ function Designer({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; conn
     const center = flow.screenToFlowPosition({ x: el.left + el.width * 0.38, y: el.top + el.height * 0.3 });
     // Step aside until the new table covers nothing.
     while (draft.tables.some((t) => Math.abs(t.x - center.x) < WIDTH + 20 && Math.abs(t.y - center.y) < Math.max(140, heightOf(t)))) center.x += 60;
-    const schema = draft.tables.findLast((t) => !t.existing)?.schema ?? snapshot.schemas.find((s) => s.name === "public")?.name ?? snapshot.schemas[0]?.name ?? "public";
-    const table = newTable(draft, schema, { x: Math.round(center.x), y: Math.round(center.y) });
+    const schema = draft.tables.findLast((t) => !t.existing)?.schema ?? snapshot.schemas.find((s) => s.name === homeSchema(snapshot))?.name ?? snapshot.schemas[0]?.name ?? homeSchema(snapshot);
+    const table = newTable(draft, schema, { x: Math.round(center.x), y: Math.round(center.y) }, dialectOf(snapshot.engine));
     change((d) => ({ ...d, tables: [...d.tables, table] }));
     setSelection({ type: "table", id: table.id });
     fit(true);
@@ -204,9 +205,9 @@ function Designer({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; conn
             {(table || relation) && (
               <motion.aside key={selection!.id} aria-label={table ? "Edit table" : "Edit relationship"} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                 className="absolute z-20 flex flex-col overflow-hidden bg-raised shadow-pop max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[62%] max-md:rounded-t-xl md:bottom-3 md:right-3 md:top-3 md:w-[372px] md:rounded-xl">
-                {table && <TableEditor table={table} draft={draft} schemas={snapshot.schemas.map((s) => s.name)} problems={problems.filter((p) => p.tableId === table.id)} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} onSelectRelation={(id) => setSelection({ type: "relation", id })}
+                {table && <TableEditor table={table} draft={draft} dialect={dialectOf(snapshot.engine)} schemas={snapshot.schemas.map((s) => s.name)} problems={problems.filter((p) => p.tableId === table.id)} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} onSelectRelation={(id) => setSelection({ type: "relation", id })}
                   onReference={(target) => change((d) => addReference(d, table.id, target))} />}
-                {relation && <RelationEditor relation={relation} draft={draft} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} />}
+                {relation && <RelationEditor relation={relation} draft={draft} dialect={dialectOf(snapshot.engine)} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} />}
               </motion.aside>
             )}
           </AnimatePresence>

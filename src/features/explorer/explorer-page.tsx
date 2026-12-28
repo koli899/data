@@ -61,7 +61,7 @@ function TableView({ snapshot, connectionId, table }: { snapshot: DatabaseSnapsh
         {tab === "structure" && <Structure connectionId={connectionId} snapshot={snapshot} table={table} />}
         {tab === "indexes" && <Indexes table={table} />}
         {tab === "relations" && <Relations connectionId={connectionId} snapshot={snapshot} table={table} />}
-        {tab === "definition" && <Definition connectionId={connectionId} table={table} />}
+        {tab === "definition" && <Definition connectionId={connectionId} snapshot={snapshot} table={table} />}
       </div>
     </div>
   );

@@ -26,9 +26,9 @@ export async function getRow(userId: string, connectionId: string, spec: { schem
   return adapter.row(table, spec.key);
 }
 
-export async function getViewDefinition(userId: string, connectionId: string, schema: string, name: string) {
+export async function getDefinition(userId: string, connectionId: string, schema: string, name: string) {
   const { adapter, table } = await target(userId, connectionId, { schema, table: name });
-  return adapter.viewDefinition(table);
+  return adapter.definition(table);
 }
 
 /** Streams straight from a database cursor, so table size doesn't affect memory. */

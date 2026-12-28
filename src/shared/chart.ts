@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { Cell, ResultColumn } from "./browse";
 import { indexSnapshot } from "./derive";
 import { isView, type ColumnMeta, type DatabaseSnapshot, type TableMeta } from "./metadata";
-import { qualified, quoteIdent } from "./sql";
+import { mysqlChartSql } from "./chart-mysql";
+import { qualified, quoteIdent, type Dialect } from "./sql";
 
 export const CHART_TYPES = ["bar", "line", "area", "pie", "donut", "scatter", "histogram"] as const;
 export type ChartType = (typeof CHART_TYPES)[number];
@@ -27,7 +28,7 @@ export type ChartSpec = z.output<typeof chartSpec>;
 export const SCATTER_POINTS = 2_000;
 export const SERIES_LIMIT = 6;
 /** Slices are read in full, then the small ones are added up as "Other", so shares stay true. */
-const SLICES = 500;
+export const SLICES = 500;
 const isTime = (c: ColumnMeta | undefined) => c?.family === "datetime" && !/^(time\b|interval)/.test(c.type);
 export const isTimeColumn = isTime;
 
@@ -47,7 +48,8 @@ export function missing(spec: ChartSpec, table: TableMeta): string | null {
 }
 
 /** Builds one read-only statement. Every name is quoted and every number is validated. */
-export function chartSql(spec: ChartSpec, table: TableMeta): string {
+export function chartSql(spec: ChartSpec, table: TableMeta, dialect: Dialect = "postgres"): string {
+  if (dialect === "mysql") return mysqlChartSql(spec, table);
   const column = (name: string) => {
     if (!table.columns.some((c) => c.name === name)) throw new Error(`Unknown column ${name}`);
     return `t.${quoteIdent(name)}`;

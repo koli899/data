@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { cn } from "@/lib/utils";
 
-const TOKEN = /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^']|'')*')|("(?:[^"]|"")*")|\b(\d+(?:\.\d+)?)\b|\b(select|from|where|join|left|right|inner|outer|full|cross|lateral|on|and|or|not|null|is|in|as|with|group|order|by|having|limit|offset|distinct|union|all|case|when|then|else|end|create|table|view|index|unique|primary|foreign|key|references|constraint|check|default|generated|always|identity|using|comment|column|values|insert|into|update|set|delete|cascade|restrict|asc|desc|nulls|last|first|between|like|ilike|exists|true|false|materialized|stored|alter|add|drop|type|schema|if|over|partition|recursive|returning|explain)\b/gi;
+const TOKEN = /(--[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^']|'')*')|("(?:[^"]|"")*"|`(?:[^`]|``)*`)|\b(\d+(?:\.\d+)?)\b|\b(select|from|where|join|left|right|inner|outer|full|cross|lateral|on|and|or|not|null|is|in|as|with|group|order|by|having|limit|offset|distinct|union|all|case|when|then|else|end|create|table|view|index|unique|primary|foreign|key|references|constraint|check|default|generated|always|identity|using|comment|column|values|insert|into|update|set|delete|cascade|restrict|asc|desc|nulls|last|first|between|like|ilike|exists|true|false|materialized|stored|alter|add|drop|type|schema|if|over|partition|recursive|returning|explain|unsigned|auto_increment|engine|charset|interval|fulltext|spatial|enforced)\b/gi;
 
 /** Read-only SQL with light highlighting. The editor itself is Monaco. */
 export function SqlCode({ sql, className }: { sql: string; className?: string }) {

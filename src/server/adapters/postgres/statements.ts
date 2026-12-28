@@ -64,7 +64,7 @@ export class SelectBuilder {
   after(key: string[]) {
     const pk = this.table.primaryKey;
     if (!pk.length || key.length !== pk.length) throw new AppError("invalid", "The page cursor doesn't match this table.");
-    this.where.push(`(${pk.map(quoteIdent).join(", ")}) > (${key.map((v) => this.bind(v)).join(", ")})`);
+    this.where.push(`(${pk.map((k) => quoteIdent(k)).join(", ")}) > (${key.map((v) => this.bind(v)).join(", ")})`);
   }
 
   get from() {

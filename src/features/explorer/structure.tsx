@@ -11,8 +11,9 @@ import { api, errorMessage } from "@/lib/api";
 import { tableHref } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { tableDdl } from "@/shared/ddl";
+import { dialectOf } from "@/shared/sql";
 import { indexSnapshot } from "@/shared/derive";
-import { formatBytes, formatNumber } from "@/shared/format";
+import { formatBytes, formatNumber, typeName } from "@/shared/format";
 import { isView, type DatabaseSnapshot, type RelationMeta, type TableMeta } from "@/shared/metadata";
 
 const Scroll = ({ children }: { children: ReactNode }) => <div className="h-full overflow-auto">{children}</div>;
@@ -37,9 +38,9 @@ export function Structure({ connectionId, snapshot, table }: { connectionId: str
                   <span className="flex items-center gap-2 font-medium"><TypeGlyph family={c.family} />{c.name}</span>
                   {c.comment && <span className="mt-0.5 block max-w-md pl-5.5 text-xs text-ink-2">{c.comment}</span>}
                 </Td>
-                <Td className="font-mono text-xs leading-5 text-ink-2">{c.type}{c.enumValues && <span className="mt-0.5 block max-w-xs font-sans text-xs text-ink-3">{c.enumValues.join(", ")}</span>}</Td>
+                <Td className="font-mono text-xs leading-5 text-ink-2">{c.enumValues ? typeName(c.type) : c.type}{c.enumValues && <span className="mt-0.5 block max-w-xs font-sans text-xs text-ink-3">{c.enumValues.join(", ")}</span>}</Td>
                 <Td className={cn("text-xs leading-5", c.nullable ? "text-ink-2" : "text-ink-3")}>{c.nullable ? "Yes" : "No"}</Td>
-                <Td className="max-w-56 break-words font-mono text-xs leading-5 text-ink-2">{c.default ?? (c.identity ? <span className="font-sans text-ink-3">Identity</span> : c.generated ? <span className="font-sans text-ink-3">Generated, {c.generated}</span> : <span className="text-ink-3">–</span>)}</Td>
+                <Td className="max-w-56 break-words font-mono text-xs leading-5 text-ink-2">{c.default ?? (c.identity ? <span className="font-sans text-ink-3">{dialectOf(snapshot.engine) === "mysql" ? "Auto increment" : "Identity"}</span> : c.generated ? <span className="font-sans text-ink-3">Generated, {c.generated}</span> : <span className="text-ink-3">–</span>)}</Td>
                 <Td>
                   <span className="flex flex-wrap gap-1.5">
                     {table.primaryKey.includes(c.name) && <Badge tone="copper"><KeyRound /> Primary key</Badge>}
@@ -60,19 +61,20 @@ export function Structure({ connectionId, snapshot, table }: { connectionId: str
 export function Indexes({ table }: { table: TableMeta }) {
   const constraints = table.constraints.filter((c) => c.type !== "foreign");
   if (!table.indexes.length && !constraints.length) return <EmptyState title="No indexes or constraints">{isView(table.kind) ? "Views read from other tables, so they have none of their own." : "Every lookup on this table scans all of its rows."}</EmptyState>;
+  // MySQL keeps these two where only administrators can read them.
+  const stats = table.indexes.some((i) => i.sizeBytes !== null || i.scans !== null);
   return (
     <Scroll>
       {table.indexes.length > 0 && (
         <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-sm">
-          <thead><tr><Th>Index</Th><Th>Columns</Th><Th>Kind</Th><Th className="text-right">Size</Th><Th className="text-right">Scans</Th></tr></thead>
+          <thead><tr><Th>Index</Th><Th>Columns</Th><Th>Kind</Th>{stats && <><Th className="text-right">Size</Th><Th className="text-right">Scans</Th></>}</tr></thead>
           <tbody>
             {table.indexes.map((i) => (
               <tr key={i.name} className="hover:bg-hover">
                 <Td className="font-medium">{i.name}{i.predicate && <span className="mt-0.5 block font-mono text-xs font-normal text-ink-3">where {i.predicate}</span>}</Td>
                 <Td className="font-mono text-xs leading-5 text-ink-2">{i.columns.join(", ")}</Td>
                 <Td><span className="flex flex-wrap gap-1.5"><Badge tone={i.primary ? "copper" : "neutral"}>{i.primary ? "Primary key" : i.unique ? "Unique" : i.method}</Badge>{!i.valid && <Badge tone="danger">Invalid</Badge>}</span></Td>
-                <Td className="tnum text-right text-ink-2">{formatBytes(i.sizeBytes)}</Td>
-                <Td className="tnum text-right text-ink-2">{i.scans === null ? "–" : formatNumber(i.scans)}</Td>
+                {stats && <><Td className="tnum text-right text-ink-2">{formatBytes(i.sizeBytes)}</Td><Td className="tnum text-right text-ink-2">{i.scans === null ? "–" : formatNumber(i.scans)}</Td></>}
               </tr>
             ))}
           </tbody>
@@ -143,20 +145,22 @@ export function Relations({ connectionId, snapshot, table }: { connectionId: str
   );
 }
 
-export function Definition({ connectionId, table }: { connectionId: string; table: TableMeta }) {
+export function Definition({ connectionId, snapshot, table }: { connectionId: string; snapshot: DatabaseSnapshot; table: TableMeta }) {
   const view = isView(table.kind);
+  // MySQL can print a table exactly. Postgres can't, so there it's rebuilt from metadata.
+  const asked = view || dialectOf(snapshot.engine) === "mysql";
   const query = useQuery({
     queryKey: ["definition", connectionId, table.id],
     queryFn: () => api<{ sql: string | null }>(`/connections/${connectionId}/definition?${new URLSearchParams({ schema: table.schema, table: table.name })}`),
-    enabled: view,
+    enabled: asked,
   });
-  if (view && query.isPending) return <div className="space-y-3 p-6">{["w-1/2", "w-2/3", "w-1/3", "w-3/5"].map((w) => <Skeleton key={w} className={cn("h-3.5", w)} />)}</div>;
+  if (asked && query.isPending) return <div className="space-y-3 p-6">{["w-1/2", "w-2/3", "w-1/3", "w-3/5"].map((w) => <Skeleton key={w} className={cn("h-3.5", w)} />)}</div>;
   if (query.isError) return <ErrorState title="The definition couldn't be loaded" onRetry={() => void query.refetch()}>{errorMessage(query.error)}</ErrorState>;
-  const sql = view ? (query.data?.sql ?? "") : tableDdl(table);
+  const sql = asked ? (query.data?.sql ?? "") : tableDdl(table);
   return (
     <Scroll>
       <div className="flex items-center justify-between border-b border-line px-4 py-1.5">
-        <p className="text-xs text-ink-2">{view ? "The query behind this view" : "Rebuilt from the database's metadata"}</p>
+        <p className="text-xs text-ink-2">{view ? "The query behind this view" : asked ? "As the database prints it" : "Rebuilt from the database's metadata"}</p>
         <CopyButton value={sql} showLabel label="Copy SQL" />
       </div>
       <SqlCode sql={sql} className="p-4 md:p-6" />

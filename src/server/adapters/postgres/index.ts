@@ -1,7 +1,7 @@
 import "server-only";
 import type { BrowseResult, Cell, ResultColumn } from "@/shared/browse";
 import type { ConnectionReport } from "@/shared/connection";
-import type { TableMeta, TypeFamily } from "@/shared/metadata";
+import { isView, type TableMeta, type TypeFamily } from "@/shared/metadata";
 import type { QueryResult } from "@/shared/query";
 import { classify, qualified, quoteIdent } from "@/shared/sql";
 import { AppError } from "../../http/errors";
@@ -116,8 +116,10 @@ export class PostgresAdapter implements DatabaseAdapter {
       return { columns: columnsOf(table), row: rows[0] ?? null };
     });
 
-  viewDefinition: DatabaseAdapter["viewDefinition"] = (table) =>
+  definition: DatabaseAdapter["definition"] = (table) =>
     this.guard(async () => {
+      // Postgres has no function that prints a table.
+      if (!isView(table.kind)) return null;
       const { rows } = await this.executor.session({ timeoutMs: 8_000, mode: "read" }, (s) =>
         s.query("SELECT pg_get_viewdef($1::regclass, true)", [qualified(table.schema, table.name)]));
       return rows[0]?.[0] ?? null;

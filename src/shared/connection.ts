@@ -146,12 +146,14 @@ export function parseConnectionUrl(raw: string): ParsedUrl | null {
   if (!hostMatch) return null;
 
   const params = new URLSearchParams(query);
-  const ssl = (params.get("sslmode") ?? params.get("ssl") ?? "").toLowerCase();
+  // MySQL tools write ssl-mode=VERIFY_IDENTITY, and PlanetScale ssl={"rejectUnauthorized":true}.
+  const given = [...params].find(([key]) => /^ssl-?mode$/i.test(key))?.[1] ?? params.get("ssl") ?? params.get("useSSL") ?? "";
+  const ssl = /"rejectUnauthorized"\s*:\s*true/.test(given) ? "verify-full" : /"rejectUnauthorized"/.test(given) ? "require" : given.toLowerCase().replaceAll("_", "-");
   const sslMode: SslMode | null =
-    ssl === "disable" || ssl === "false" ? "disable"
-    : ssl === "require" || ssl === "true" || ssl === "no-verify" ? "require"
-    : ssl === "verify-full" || ssl === "verify-ca" ? "verify-full"
-    : ssl === "prefer" || ssl === "allow" ? "prefer"
+    ssl === "disable" || ssl === "disabled" || ssl === "false" ? "disable"
+    : ssl === "require" || ssl === "required" || ssl === "true" || ssl === "no-verify" ? "require"
+    : ssl === "verify-full" || ssl === "verify-ca" || ssl === "verify-identity" ? "verify-full"
+    : ssl === "prefer" || ssl === "preferred" || ssl === "allow" ? "prefer"
     : null;
 
   const host = hostMatch[1].replace(/^\[|\]$/g, "");

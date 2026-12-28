@@ -66,14 +66,18 @@ export async function createPoolExecutor(secrets: ConnectionSecrets): Promise<Pg
   guard(pool);
 
   const acquire = async (): Promise<pg.PoolClient> => {
+    const tried = pool;
     try {
-      return await pool.connect();
+      return await tried.connect();
     } catch (error) {
-      if (secrets.sslMode === "prefer" && ssl && /does not support SSL/i.test((error as Error).message)) {
-        await pool.end().catch(() => {});
-        ssl = false;
-        pool = new pg.Pool(config(false));
-        guard(pool);
+      if (secrets.sslMode === "prefer" && /does not support SSL/i.test((error as Error).message)) {
+        // Several requests can find this out together. The first one switches, the rest follow it.
+        if (pool === tried) {
+          ssl = false;
+          pool = new pg.Pool(config(false));
+          guard(pool);
+          void tried.end().catch(() => {});
+        }
         return pool.connect().catch((e) => { throw toConnectionError(e); });
       }
       throw toConnectionError(error);

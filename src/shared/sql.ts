@@ -1,3 +1,9 @@
+import type { EngineId } from "./metadata";
+
+/** The SQL a server speaks. MariaDB will share MySQL's. */
+export type Dialect = "postgres" | "mysql";
+export const dialectOf = (engine: EngineId): Dialect => (engine === "mysql" || engine === "mariadb" ? "mysql" : "postgres");
+
 /**
  * A small SQL scanner. It only needs to know where statements, strings and
  * comments begin and end, which is enough to split scripts and classify intent.
@@ -5,13 +11,48 @@
  */
 export type Statement = { text: string; start: number; end: number };
 
-function skipQuoted(sql: string, i: number): number | null {
+/** Returns where a comment or quoted text that starts at `i` ends, or null when none starts there. */
+function skipQuoted(sql: string, i: number, dialect: Dialect): number | null {
+  return dialect === "mysql" ? skipMysql(sql, i) : skipPostgres(sql, i);
+}
+
+const lineEnd = (sql: string, i: number) => {
+  const end = sql.indexOf("\n", i);
+  return end < 0 ? sql.length : end;
+};
+
+/** MySQL runs the text inside these comments, so the scanner must read it as code. */
+const RUNS = /\/\*M?!\d*/y;
+const runsAt = (sql: string, i: number) => {
+  RUNS.lastIndex = i;
+  return RUNS.exec(sql)?.[0].length ?? 0;
+};
+
+function skipMysql(sql: string, i: number): number | null {
+  const ch = sql[i], next = sql[i + 1];
+  // Two dashes only start a comment when a space follows: 5--3 is arithmetic.
+  if (ch === "#" || (ch === "-" && next === "-" && (i + 2 >= sql.length || /\s/.test(sql[i + 2])))) return lineEnd(sql, i);
+  if (ch === "/" && next === "*" && !runsAt(sql, i)) {
+    const end = sql.indexOf("*/", i + 2);
+    return end < 0 ? sql.length : end + 2;
+  }
+  if (ch === "'" || ch === '"' || ch === "`") {
+    for (let j = i + 1; j < sql.length; j++) {
+      if (sql[j] === "\\" && ch !== "`") j++;
+      else if (sql[j] === ch) {
+        if (sql[j + 1] !== ch) return j + 1;
+        j++;
+      }
+    }
+    return sql.length;
+  }
+  return null;
+}
+
+function skipPostgres(sql: string, i: number): number | null {
   const ch = sql[i];
   const next = sql[i + 1];
-  if (ch === "-" && next === "-") {
-    const end = sql.indexOf("\n", i);
-    return end < 0 ? sql.length : end;
-  }
+  if (ch === "-" && next === "-") return lineEnd(sql, i);
   if (ch === "/" && next === "*") {
     let depth = 1; // Postgres block comments nest.
     let j = i + 2;
@@ -45,22 +86,55 @@ function skipQuoted(sql: string, i: number): number | null {
   return null;
 }
 
-export function splitStatements(sql: string): Statement[] {
+const isComment = (sql: string, i: number) => sql[i] === "#" || (sql[i] === "-" && sql[i + 1] === "-") || (sql[i] === "/" && sql[i + 1] === "*");
+const ROUTINE = /^\s*create\b[\s\S]*\b(procedure|function|trigger|event)\b/i;
+const DELIMITER = /[ \t]*delimiter[ \t]+(\S+)[^\n]*(?:\n|$)/iy;
+const WORD = /[a-z_][\w$]*/iy;
+
+export function splitStatements(sql: string, dialect: Dialect = "postgres"): Statement[] {
   const out: Statement[] = [];
   let start = 0;
+  let delimiter = ";";
+  // Inside BEGIN ... END of a MySQL routine a semicolon ends an inner statement, not this one.
+  let depth = 0;
   const push = (end: number) => {
     const raw = sql.slice(start, end);
-    if (stripComments(raw).trim()) {
+    if (stripComments(raw, dialect).trim()) {
       const lead = raw.length - raw.trimStart().length;
       out.push({ text: raw.trim(), start: start + lead, end: start + lead + raw.trim().length });
     }
-    start = end + 1;
+    start = end + delimiter.length;
+    depth = 0;
   };
   let i = 0;
   while (i < sql.length) {
-    const skipped = skipQuoted(sql, i);
+    if (dialect === "mysql" && (i === 0 || sql[i - 1] === "\n")) {
+      // Not SQL: an instruction of the mysql client that scripts are full of.
+      DELIMITER.lastIndex = i;
+      const change = DELIMITER.exec(sql);
+      if (change && !stripComments(sql.slice(start, i), dialect).trim()) {
+        delimiter = change[1];
+        start = i += change[0].length;
+        continue;
+      }
+    }
+    const skipped = skipQuoted(sql, i, dialect);
     if (skipped !== null) { i = skipped; continue; }
-    if (sql[i] === ";") push(i);
+    if (sql.startsWith(delimiter, i) && (depth === 0 || delimiter !== ";")) { push(i); i = start; continue; }
+    if (dialect === "mysql" && /[a-z]/i.test(sql[i]) && !/[\w$@.]/.test(sql[i - 1] ?? "")) {
+      WORD.lastIndex = i;
+      // A name may hold a $, but in END$$ the delimiter wins.
+      const word = WORD.exec(sql)![0].split(delimiter)[0].toLowerCase();
+      if (word === "begin" || word === "case") { if (depth > 0 || ROUTINE.test(skeleton(sql.slice(start, i), dialect))) depth++; }
+      else if (word === "end" && depth > 0) {
+        // END CASE closes a block. END IF and the loops close one that was never counted.
+        const closes = /^\s+(case|if|loop|while|repeat)\b/i.exec(sql.slice(i + 3, i + 40));
+        if (!closes || closes[1].toLowerCase() === "case") depth--;
+        if (closes) i += closes[0].length;
+      }
+      i += word.length;
+      continue;
+    }
     i++;
   }
   push(sql.length);
@@ -68,25 +142,24 @@ export function splitStatements(sql: string): Statement[] {
 }
 
 /** Replaces comments with a space and leaves strings untouched. */
-export function stripComments(sql: string): string {
+export function stripComments(sql: string, dialect: Dialect = "postgres"): string {
   let out = "";
   let i = 0;
   while (i < sql.length) {
-    const skipped = skipQuoted(sql, i);
+    const skipped = skipQuoted(sql, i, dialect);
     if (skipped === null) { out += sql[i++]; continue; }
-    const isComment = (sql[i] === "-" && sql[i + 1] === "-") || (sql[i] === "/" && sql[i + 1] === "*");
-    out += isComment ? " " : sql.slice(i, skipped);
+    out += isComment(sql, i) ? " " : sql.slice(i, skipped);
     i = skipped;
   }
   return out;
 }
 
 /** Same text with comments and the contents of quotes blanked, for keyword checks. */
-function skeleton(sql: string): string {
+function skeleton(sql: string, dialect: Dialect): string {
   let out = "";
   let i = 0;
   while (i < sql.length) {
-    const skipped = skipQuoted(sql, i);
+    const skipped = skipQuoted(sql, i, dialect);
     if (skipped === null) { out += sql[i++]; continue; }
     out += " ";
     i = skipped;
@@ -107,19 +180,39 @@ export type StatementKind = {
   destructive: boolean;
 };
 
-export function classify(sql: string): StatementKind {
-  const body = skeleton(sql).trim().replace(/^\(+\s*/, "");
+const destroys = (body: string) =>
+  /^(drop|truncate)\b/i.test(body) ||
+  (/^alter\b/i.test(body) && /\bdrop\b/i.test(body)) ||
+  (/^(update|delete)\b/i.test(body) && !/\bwhere\b/i.test(body));
+
+/** Extra words MySQL reads with. DESCRIBE is its name for EXPLAIN. */
+const MYSQL_READ_VERBS = new Set([...READ_VERBS, "describe", "desc"]);
+
+function classifyMysql(sql: string): StatementKind {
+  const raw = skeleton(sql, "mysql");
+  // Code inside /*! ... */ depends on the server's version, so what it does can't be known here.
+  const hidden = /\/\*M?!/.test(raw);
+  const body = raw.replace(/\/\*M?!\d*|\*\//g, " ").trim().replace(/^\(+\s*/, "");
+  const verb = (/^[a-z]+/i.exec(body)?.[0] ?? "").toLowerCase();
+  let readOnly = MYSQL_READ_VERBS.has(verb) && !hidden;
+  // INTO writes a file on the server or a variable. These are reserved words, so a bare match is never a column.
+  if (verb !== "show" && /\binto\b/i.test(body)) readOnly = false;
+  if (/\bfor\s+(update|share)\b|\block\s+in\s+share\s+mode\b/i.test(body)) readOnly = false;
+  if (verb === "with" && /\b(update|delete)\b/i.test(body)) readOnly = false;
+  if (/^(explain|describe|desc)$/.test(verb) && /\banalyze\b/i.test(body) && /\b(insert|update|delete|replace\s+into)\b/i.test(body)) readOnly = false;
+  return { verb, readOnly, cursorable: readOnly && ["select", "with", "values", "table"].includes(verb), destructive: destroys(body) };
+}
+
+export function classify(sql: string, dialect: Dialect = "postgres"): StatementKind {
+  if (dialect === "mysql") return classifyMysql(sql);
+  const body = skeleton(sql, dialect).trim().replace(/^\(+\s*/, "");
   const verb = (/^[a-z]+/i.exec(body)?.[0] ?? "").toLowerCase();
   let readOnly = READ_VERBS.has(verb);
   if (verb === "with" && /\b(insert\s+into|update\s+\S+[\s\S]*\bset|delete\s+from|merge\s+into)\b/i.test(body)) readOnly = false;
   if (verb === "select" && /\bselect\b[\s\S]*?\binto\s+(?!strict\b)[\w"]/i.test(body.split(/\bfrom\b/i)[0])) readOnly = false;
   // EXPLAIN ANALYZE runs the statement it explains.
   if (verb === "explain" && /\banalyze\b/i.test(body) && WRITE_WORDS.test(body)) readOnly = false;
-  const destructive =
-    /^(drop|truncate)\b/i.test(body) ||
-    (/^alter\b/i.test(body) && /\bdrop\b/i.test(body)) ||
-    (/^(update|delete)\b/i.test(body) && !/\bwhere\b/i.test(body));
-  return { verb, readOnly, cursorable: readOnly && verb !== "show" && verb !== "explain", destructive };
+  return { verb, readOnly, cursorable: readOnly && verb !== "show" && verb !== "explain", destructive: destroys(body) };
 }
 
 export function lineAndColumn(text: string, position: number) {
@@ -132,16 +225,29 @@ const RESERVED = new Set(
   "all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create current_date current_role current_time current_timestamp current_user default deferrable desc distinct do else end except false fetch for foreign from grant group having in initially intersect into lateral leading limit localtime localtimestamp not null offset on only or order placing primary references returning select session_user some symmetric table then to trailing true union unique user using variadic when where window with".split(" "),
 );
 
+/** Every word MySQL 8 and 9 reserve, from information_schema.keywords. */
+const MYSQL_RESERVED = new Set(
+  "accessible add all alter analyze and as asc asensitive before between bigint binary blob both by call cascade case change char character check collate column condition constraint continue convert create cross cube cume_dist current_date current_time current_timestamp current_user cursor database databases day_hour day_microsecond day_minute day_second dec decimal declare default delayed delete dense_rank desc describe deterministic distinct distinctrow div double drop dual each else elseif empty enclosed escaped except exists exit explain false fetch first_value float float4 float8 for force foreign from fulltext function generated get grant group grouping groups having high_priority hour_microsecond hour_minute hour_second if ignore in index infile inner inout insensitive insert int int1 int2 int3 int4 int8 integer intersect interval into io_after_gtids io_before_gtids is iterate join json_table key keys kill lag last_value lateral lead leading leave left library like limit linear lines load localtime localtimestamp lock long longblob longtext loop low_priority manual match maxvalue mediumblob mediumint mediumtext middleint minute_microsecond minute_second mod modifies natural no_write_to_binlog not nth_value ntile null numeric of on optimize optimizer_costs option optionally or order out outer outfile over parallel partition percent_rank precision primary procedure purge qualify range rank read read_write reads real recursive references regexp release rename repeat replace require resignal restrict return revoke right rlike row row_number rows schema schemas second_microsecond select sensitive separator sets set show signal smallint spatial specific sql sql_big_result sql_calc_found_rows sql_small_result sqlexception sqlstate sqlwarning ssl starting stored straight_join system table tablesample terminated then tinyblob tinyint tinytext to trailing trigger true undo union unique unlock unsigned update usage use using utc_date utc_time utc_timestamp values varbinary varchar varcharacter varying virtual when where while window with write xor year_month zerofill".split(" "),
+);
+
 /** Quotes only when needed so generated SQL stays readable. Always safe. */
-export function quoteIdent(name: string): string {
+export function quoteIdent(name: string, dialect: Dialect = "postgres"): string {
+  // MySQL keeps the case of a bare name, so capitals need no quotes there.
+  if (dialect === "mysql") return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !MYSQL_RESERVED.has(name.toLowerCase()) ? name : `\`${name.replaceAll("`", "``")}\``;
   return /^[a-z_][a-z0-9_]*$/.test(name) && !RESERVED.has(name) ? name : `"${name.replaceAll('"', '""')}"`;
 }
 
-export const qualified = (schema: string, name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`;
+export const qualified = (schema: string, name: string, dialect: Dialect = "postgres") => `${quoteIdent(schema, dialect)}.${quoteIdent(name, dialect)}`;
+
+/** A string literal. MySQL reads a backslash as an escape. */
+export const quoteText = (value: string, dialect: Dialect = "postgres") =>
+  `'${(dialect === "mysql" ? value.replaceAll("\\", "\\\\") : value).replaceAll("'", "''")}'`;
 
 /** Hides passwords before SQL is stored in history or in the browser. */
 export const redactSecrets = (sql: string) =>
   sql
     .replace(/(\bpassword\s+)(?:e)?'(?:[^']|'')*'/gi, "$1'***'")
     .replace(/(\bpassword\s*=\s*)[^\s'"&;,)]+/gi, "$1***")
+    // MySQL: CREATE USER ... IDENTIFIED BY '...', SET PASSWORD = '...', SOURCE_PASSWORD = '...'
+    .replace(/(\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+|\bset\s+password\b[^;=]*=\s*|\breplace\s+|\w_password\s*=\s*)(?:'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*")/gi, "$1'***'")
     .replace(/(\b[a-z][\w+.-]*:\/\/[^\s:/@']+:)[^\s@']+@/gi, "$1***@");

@@ -1,71 +1,86 @@
-import { indexSnapshot } from "@/shared/derive";
-import { formatCompact } from "@/shared/format";
+import { homeSchema, indexSnapshot } from "@/shared/derive";
+import { formatCompact, typeName } from "@/shared/format";
 import type { DatabaseSnapshot, TableMeta } from "@/shared/metadata";
-import { qualified, quoteIdent, splitStatements } from "@/shared/sql";
+import { dialectOf, qualified, quoteIdent, splitStatements, type Dialect } from "@/shared/sql";
 
 export type Suggestion = { label: string; insert: string; kind: "table" | "column" | "schema" | "keyword" | "function" | "join"; detail: string; rank: number };
 
-const KEYWORDS = "SELECT FROM WHERE JOIN LEFT JOIN|INNER JOIN|CROSS JOIN|FULL JOIN|ON GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT UNION ALL|UNION CASE WHEN THEN ELSE END AND OR NOT NULL IS NULL|IS NOT NULL|IN BETWEEN LIKE ILIKE EXISTS ASC DESC NULLS LAST|OVER PARTITION BY|VALUES INSERT INTO|UPDATE SET DELETE FROM|RETURNING EXPLAIN CREATE TABLE|CREATE INDEX|ALTER TABLE|LATERAL FILTER"
-  .split("|").flatMap((part) => (/^(LEFT|INNER|CROSS|FULL|GROUP|ORDER|UNION|IS|NULLS|PARTITION|INSERT|DELETE|CREATE|ALTER) /.test(part) ? [part] : part.split(" ")));
-const FUNCTIONS = "count sum avg min max coalesce nullif now date_trunc extract age to_char round floor ceil abs lower upper length substring trim concat string_agg array_agg jsonb_agg jsonb_build_object row_number rank dense_rank lag lead first_value percentile_cont generate_series greatest least cast".split(" ");
+const phrases = (list: string) => list.split("|").flatMap((part) => (/^(LEFT|INNER|CROSS|FULL|GROUP|ORDER|UNION|IS|NULLS|PARTITION|INSERT|DELETE|CREATE|ALTER|SHOW|ON DUPLICATE) /.test(part) ? [part] : part.split(" ")));
+const KEYWORDS: Record<Dialect, string[]> = {
+  postgres: phrases("SELECT FROM WHERE JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|FULL JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE ILIKE EXISTS ASC DESC|NULLS LAST|OVER|PARTITION BY|VALUES|INSERT INTO|UPDATE SET|DELETE FROM|RETURNING EXPLAIN|CREATE TABLE|CREATE INDEX|ALTER TABLE|LATERAL FILTER"),
+  mysql: phrases("SELECT FROM WHERE|JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE REGEXP EXISTS ASC DESC OVER|PARTITION BY|VALUES|INSERT INTO|ON DUPLICATE KEY UPDATE|UPDATE SET|DELETE FROM|REPLACE INTERVAL EXPLAIN DESCRIBE|SHOW TABLES|SHOW CREATE TABLE|CREATE TABLE|CREATE INDEX|ALTER TABLE"),
+};
+const FUNCTIONS: Record<Dialect, string[]> = {
+  postgres: "count sum avg min max coalesce nullif now date_trunc extract age to_char round floor ceil abs lower upper length substring trim concat string_agg array_agg jsonb_agg jsonb_build_object row_number rank dense_rank lag lead first_value percentile_cont generate_series greatest least cast".split(" "),
+  mysql: "COUNT SUM AVG MIN MAX COALESCE IFNULL NULLIF IF NOW CURDATE DATE DATE_FORMAT DATE_ADD DATE_SUB DATEDIFF TIMESTAMPDIFF YEAR MONTH DAY HOUR EXTRACT UNIX_TIMESTAMP ROUND FLOOR CEIL ABS LOWER UPPER CHAR_LENGTH SUBSTRING TRIM CONCAT CONCAT_WS GROUP_CONCAT REPLACE JSON_EXTRACT JSON_OBJECT JSON_ARRAYAGG JSON_UNQUOTE ROW_NUMBER RANK DENSE_RANK LAG LEAD FIRST_VALUE GREATEST LEAST CAST".split(" "),
+};
 
-const NAME = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)`;
-const unquote = (s: string) => (s.startsWith('"') ? s.slice(1, -1).replaceAll('""', '"') : s.toLowerCase());
-const NOT_ALIAS = /^(on|using|where|join|left|right|inner|full|cross|natural|group|order|limit|offset|having|union|set|values|as|lateral|returning|window|fetch|for|tablesample)$/i;
+const NAME = String.raw`(?:"(?:[^"]|"")+"|${"`"}(?:[^${"`"}]|${"``"})+${"`"}|[A-Za-z_][\w$]*)`;
+// Postgres folds bare names to lower case. MySQL keeps them as typed.
+const unquote = (s: string, dialect: Dialect) =>
+  s.startsWith('"') ? s.slice(1, -1).replaceAll('""', '"') : s.startsWith("`") ? s.slice(1, -1).replaceAll("``", "`") : dialect === "mysql" ? s : s.toLowerCase();
+// Words that can follow a table, so they are never its alias. Taking JOIN for one would hide the next table.
+const ALIAS = String.raw`(?!(?:on|using|where|join|left|right|inner|full|cross|natural|straight_join|group|order|limit|offset|having|union|intersect|except|set|select|values|as|lateral|returning|window|fetch|for|lock|partition|use|force|ignore|tablesample)\b)${NAME}`;
+const TABLE = String.raw`(${NAME}(?:\s*\.\s*${NAME})?)(?:\s+(?:as\s+)?(${ALIAS}))?`;
 
 function resolve(snapshot: DatabaseSnapshot, path: string[]): TableMeta | undefined {
   const [schema, name] = path.length > 1 ? path.slice(-2) : [null, path[0]];
-  const hits = snapshot.tables.filter((t) => t.name === name && (schema === null || t.schema === schema));
-  return hits.find((t) => t.schema === "public") ?? hits[0];
+  // MySQL on Windows and macOS doesn't care about capitals in table names, so neither does this.
+  const same = snapshot.engine === "mysql" ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b;
+  const hits = snapshot.tables.filter((t) => same(t.name, name) && (schema === null || same(t.schema, schema)));
+  const home = homeSchema(snapshot);
+  return hits.find((t) => t.schema === home) ?? hits[0];
 }
 
 /** Tables named in a statement, by alias or by name, in the order they appear. */
 export function tablesInScope(snapshot: DatabaseSnapshot, sql: string): { alias: string; table: TableMeta }[] {
   const out: { alias: string; table: TableMeta }[] = [];
-  const pattern = new RegExp(String.raw`\b(?:from|join|update|into)\s+(?:only\s+)?(${NAME}(?:\s*\.\s*${NAME})?)(?:\s+(?:as\s+)?(${NAME}))?((?:\s*,\s*${NAME}(?:\s*\.\s*${NAME})?(?:\s+(?:as\s+)?${NAME})?)*)`, "gi");
+  const dialect = dialectOf(snapshot.engine);
+  const pattern = new RegExp(String.raw`\b(?:from|join|update|into)\s+(?:only\s+)?${TABLE}((?:\s*,\s*${TABLE.replaceAll(/\((?!\?)/g, "(?:")})*)`, "gi");
   const add = (ref: string, alias: string | undefined) => {
-    const path = [...ref.matchAll(new RegExp(NAME, "g"))].map((m) => unquote(m[0]));
+    const path = [...ref.matchAll(new RegExp(NAME, "g"))].map((m) => unquote(m[0], dialect));
     const table = resolve(snapshot, path);
-    if (table) out.push({ alias: alias && !NOT_ALIAS.test(alias) ? unquote(alias) : table.name, table });
+    if (table) out.push({ alias: alias ? unquote(alias, dialect) : table.name, table });
   };
   for (const m of sql.matchAll(pattern)) {
     add(m[1], m[2]);
     for (const more of (m[3] ?? "").split(",").slice(1)) {
-      const parts = new RegExp(String.raw`^\s*(${NAME}(?:\s*\.\s*${NAME})?)(?:\s+(?:as\s+)?(${NAME}))?`, "i").exec(more);
+      const parts = new RegExp(String.raw`^\s*${TABLE}`, "i").exec(more);
       if (parts) add(parts[1], parts[2]);
     }
   }
   return out;
 }
 
-const columnsOf = (table: TableMeta, rank: number, prefix = ""): Suggestion[] =>
-  table.columns.map((c, i) => ({ label: prefix + c.name, insert: prefix + quoteIdent(c.name), kind: "column", detail: `${c.type}${table.primaryKey.includes(c.name) ? ", primary key" : ""}  ${table.name}`, rank: rank + i / 1000 }));
+const columnsOf = (table: TableMeta, dialect: Dialect, rank: number, prefix = ""): Suggestion[] =>
+  table.columns.map((c, i) => ({ label: prefix + c.name, insert: prefix + quoteIdent(c.name, dialect), kind: "column", detail: `${typeName(c.type)}${table.primaryKey.includes(c.name) ? ", primary key" : ""}  ${table.name}`, rank: rank + i / 1000 }));
 
-const tableItem = (t: TableMeta, rank: number, bare = false): Suggestion => ({
-  label: t.name, insert: bare || t.schema === "public" ? quoteIdent(t.name) : qualified(t.schema, t.name), kind: "table",
+const tableItem = (t: TableMeta, snapshot: DatabaseSnapshot, rank: number, bare = false): Suggestion => ({
+  label: t.name, insert: bare || t.schema === homeSchema(snapshot) ? quoteIdent(t.name, dialectOf(snapshot.engine)) : qualified(t.schema, t.name, dialectOf(snapshot.engine)), kind: "table",
   detail: `${t.schema}${t.rowEstimate !== null ? `, ${formatCompact(t.rowEstimate)} rows` : ""}`, rank,
 });
 
 /** Suggestions for the cursor: what fits here first, everything else after. */
 export function complete(snapshot: DatabaseSnapshot, sql: string, offset: number): Suggestion[] {
-  const statement = splitStatements(sql).find((s) => offset >= s.start && offset <= s.end + 1);
+  const dialect = dialectOf(snapshot.engine);
+  const statement = splitStatements(sql, dialect).find((s) => offset >= s.start && offset <= s.end + 1);
   const text = statement?.text ?? "";
   const before = sql.slice(statement ? Math.min(statement.start, offset) : 0, offset);
   const scope = tablesInScope(snapshot, text);
-  const ident = (s: string) => quoteIdent(s);
+  const ident = (s: string) => quoteIdent(s, dialect);
 
-  const dotted = new RegExp(String.raw`(${NAME})\s*\.\s*(?:"?[\w$]*)$`).exec(before);
+  const dotted = new RegExp(String.raw`(${NAME})\s*\.\s*(?:["${"`"}]?[\w$]*)$`).exec(before);
   if (dotted) {
-    const name = unquote(dotted[1]);
+    const name = unquote(dotted[1], dialect);
     const owner = scope.find((s) => s.alias === name)?.table;
-    if (owner) return columnsOf(owner, 0);
+    if (owner) return columnsOf(owner, dialect, 0);
     const inSchema = snapshot.tables.filter((t) => t.schema === name);
-    if (inSchema.length) return inSchema.map((t) => tableItem(t, 0, true));
+    if (inSchema.length) return inSchema.map((t) => tableItem(t, snapshot, 0, true));
     const table = resolve(snapshot, [name]);
-    return table ? columnsOf(table, 0) : [];
+    return table ? columnsOf(table, dialect, 0) : [];
   }
 
-  const lead = before.replace(/"?[\w$]*$/, "");
+  const lead = before.replace(/["`]?[\w$]*$/, "");
   const last = /\b(select|from|join|update|into|table|where|on|by|having|set|and|or|using|limit)\b(?![\s\S]*\b(?:select|from|join|update|into|table|where|on|by|having|set|and|or|using|limit)\b)/i.exec(lead)?.[1].toLowerCase();
   const wantsTable = last !== undefined && /^(from|join|update|into|table)$/.test(last) && /(?:\b(?:from|join|update|into|table)\s+|,\s*)$/i.test(lead);
   const items: Suggestion[] = [];
@@ -92,17 +107,17 @@ export function complete(snapshot: DatabaseSnapshot, sql: string, offset: number
     const { neighbours } = indexSnapshot(snapshot);
     const near = new Set(last === "join" ? scope.flatMap((s) => [...(neighbours.get(s.table.id) ?? [])]) : []);
     return [
-      ...snapshot.tables.map((t) => tableItem(t, near.has(t.id) ? 0 : 1)),
-      ...snapshot.schemas.map((s): Suggestion => ({ label: s.name, insert: `${ident(s.name)}.`, kind: "schema", detail: "Schema", rank: 2 })),
+      ...snapshot.tables.map((t) => tableItem(t, snapshot, near.has(t.id) ? 0 : 1)),
+      ...snapshot.schemas.map((s): Suggestion => ({ label: s.name, insert: `${ident(s.name)}.`, kind: "schema", detail: dialect === "mysql" ? "Database" : "Schema", rank: 2 })),
     ];
   }
   const many = scope.length > 1;
   scope.forEach((s, i) => {
-    items.push(...columnsOf(s.table, 1 + i / 10, many ? `${ident(s.alias)}.` : ""));
+    items.push(...columnsOf(s.table, dialect, 1 + i / 10, many ? `${ident(s.alias)}.` : ""));
     if (many) items.push({ label: s.alias, insert: ident(s.alias), kind: "table", detail: s.table.id, rank: 2 });
   });
-  items.push(...KEYWORDS.map((k): Suggestion => ({ label: k, insert: k, kind: "keyword", detail: "", rank: 3 })));
-  items.push(...FUNCTIONS.map((f): Suggestion => ({ label: f, insert: `${f}($0)`, kind: "function", detail: "Function", rank: 4 })));
-  items.push(...snapshot.tables.map((t) => tableItem(t, 5)));
+  items.push(...KEYWORDS[dialect].map((k): Suggestion => ({ label: k, insert: k, kind: "keyword", detail: "", rank: 3 })));
+  items.push(...FUNCTIONS[dialect].map((f): Suggestion => ({ label: f, insert: `${f}($0)`, kind: "function", detail: "Function", rank: 4 })));
+  items.push(...snapshot.tables.map((t) => tableItem(t, snapshot, 5)));
   return items;
 }

@@ -9,6 +9,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { useMedia } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { Cell, ResultColumn, Sort } from "@/shared/browse";
+import { typeName } from "@/shared/format";
 import { EMPTY_LAYOUT, type GridLayout } from "@/stores/grid";
 import { CellValue, isNumeric } from "./cell";
 
@@ -23,7 +24,7 @@ const HEAD = 40;
 const WIDTHS: Record<ResultColumn["family"], number> = { boolean: 96, number: 128, datetime: 184, uuid: 290, enum: 128, json: 260, array: 200, binary: 180, text: 200, other: 160 };
 
 const estimateWidth = (c: GridColumn, rows: Row[], index: number) => {
-  let longest = Math.max(c.name.length + 5, Math.min(c.type.length, 24) * 0.85);
+  let longest = Math.max(c.name.length + 5, Math.min(typeName(c.type).length, 24) * 0.85);
   for (let i = 0; i < Math.min(rows.length, 30); i++) longest = Math.max(longest, Math.min(rows[i][index]?.length ?? 4, 60));
   const fit = longest * (["text", "enum", "boolean"].includes(c.family) ? 7 : 7.6) + 28;
   return Math.round(Math.min(Math.max(fit, 88), c.family === "datetime" ? 176 : Math.max(WIDTHS[c.family], 320)));
@@ -189,7 +190,7 @@ export function DataGrid({
                   {sorted && (sorted.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
                   {sortRank && <span className="tnum text-2xs text-ink-3">{sortRank}</span>}
                 </span>
-                <span className="max-w-full truncate text-2xs leading-3.5 text-ink-3">{meta.type}</span>
+                <span className="max-w-full truncate text-2xs leading-3.5 text-ink-3">{typeName(meta.type)}</span>
               </button>
               {onLayout && (
                 <Menu>

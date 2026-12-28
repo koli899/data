@@ -30,6 +30,7 @@ const SSL_OPTIONS = [
   { value: "disable", label: "Off", hint: "Never encrypt" },
 ];
 
+const WORKING = ENGINES.filter((e) => e.available).map((e) => e.label).join(" and ");
 const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "password", "sslMode", "sslCa"] as const;
 
 export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; onDone: (connection: ConnectionDto) => void }) {
@@ -79,7 +80,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     const parsed = parseConnectionUrl(text);
     if (!parsed) {
       setUrl(text);
-      setUrlNote(text.trim() ? { tone: "error", text: "This doesn't look like a database URL. It should start with something like postgresql://" } : null);
+      setUrlNote(text.trim() ? { tone: "error", text: "This doesn't look like a database URL. It should start with something like postgresql:// or mysql://" } : null);
       return;
     }
     invalidate();
@@ -98,7 +99,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     setUrlNote(
       engineInfo(parsed.engine).available
         ? { tone: "ok", text: `${engineInfo(parsed.engine).label}${parsed.provider ? ` on ${parsed.provider}` : ""} detected. The fields below are filled in.` }
-        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry can only connect to PostgreSQL so far.` },
+        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry connects to ${WORKING} so far.` },
     );
   };
 
@@ -118,7 +119,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
         {!editing && (
           <Field label="Connection URL" error={urlNote?.tone === "error" ? urlNote.text : undefined} hint={urlNote?.text ?? "Paste it here and the rest fills itself in."}>
             {(p) => (
-              <Input {...p} value={url} autoFocus spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder={ENGINES[0].example} className="h-10 font-mono text-xs"
+              <Input {...p} value={url} autoFocus spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder={engineInfo(engine).example} className="h-10 font-mono text-xs"
                 onChange={(e) => applyUrl(e.target.value)} onFocus={(e) => e.target.select()} />
             )}
           </Field>
@@ -140,7 +141,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
           <Field label="Host" error={errors.host?.message} aside={provider && <Badge tone="verdigris">{provider}</Badge>}>{(p) => <Input {...p} {...reg("host")} placeholder="db.example.com" spellCheck={false} autoCapitalize="off" />}</Field>
           <Field label="Port" error={errors.port?.message}>{(p) => <Input {...p} {...reg("port")} inputMode="numeric" className="tnum" />}</Field>
         </div>
-        <Field label="Database" error={errors.database?.message}>{(p) => <Input {...p} {...reg("database")} placeholder="postgres" spellCheck={false} autoCapitalize="off" />}</Field>
+        <Field label="Database" error={errors.database?.message}>{(p) => <Input {...p} {...reg("database")} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Username" error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
           <Field label="Password" error={errors.password?.message}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing ? "Leave empty to keep it" : ""} />}</Field>
@@ -193,7 +194,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
           <AnimatePresence mode="wait" initial={false}>
             {(report || test.isError) && (
               <motion.div key={report?.state ?? "error"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-                {report?.state === "connected" ? <Connected report={report} /> : (
+                {report?.state === "connected" ? <Connected report={report} engine={engine} /> : (
                   <div className="rounded-lg bg-danger-soft p-3">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-danger"><CircleX className="size-4" /> {report ? CONNECTION_STATES[report.state].label : "Couldn't run the test"}</p>
                     <p className="mt-1 text-xs text-ink-2">{report?.message ?? errorMessage(test.error)}</p>
@@ -215,12 +216,12 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   );
 }
 
-function Connected({ report }: { report: ConnectionReport }) {
+function Connected({ report, engine }: { report: ConnectionReport; engine: ConnectionDto["engine"] }) {
   return (
     <div className="flex flex-col gap-2.5">
       <div className="rounded-lg bg-ok-soft p-3">
         <p className="flex items-center gap-1.5 text-sm font-medium text-ok"><CircleCheck className="size-4" /> Connected</p>
-        <p className="tnum mt-1 text-xs text-ink-2">PostgreSQL {report.version}, answered in {report.latencyMs} ms{report.encrypted ? ", encrypted" : ", not encrypted"}.</p>
+        <p className="tnum mt-1 text-xs text-ink-2">{engineInfo(engine).label} {report.version}, answered in {report.latencyMs} ms{report.encrypted ? ", encrypted" : ", not encrypted"}.</p>
       </div>
       {report.canWrite && (
         <div className="rounded-lg bg-warn-soft p-3 text-xs text-ink-2">

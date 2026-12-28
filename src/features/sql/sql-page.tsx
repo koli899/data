@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import type { ConnectionDto } from "@/shared/connection";
 import type { DatabaseSnapshot } from "@/shared/metadata";
 import { ROW_LIMITS, type SavedQuery } from "@/shared/query";
-import { classify, splitStatements } from "@/shared/sql";
+import { classify, dialectOf, splitStatements } from "@/shared/sql";
 import { EMPTY_SPACE, useRuns, useSql, type SqlTab } from "@/stores/sql";
 import { SqlEditor, type EditorHandle } from "./editor";
 import { Results } from "./results";
@@ -51,8 +51,9 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
   const editor = useRef<EditorHandle | null>(null);
   const tab = tabs.find((t) => t.id === active);
   const run = useRuns((s) => (tab ? s.runs[tab.id] : undefined));
-  const { run: execute, runAll, cancel } = useRunner(id);
-  const statements = useMemo(() => splitStatements(tab?.sql ?? ""), [tab?.sql]);
+  const dialect = dialectOf(connection.engine);
+  const { run: execute, runAll, cancel } = useRunner(id, dialect);
+  const statements = useMemo(() => splitStatements(tab?.sql ?? "", dialect), [tab?.sql, dialect]);
 
   // Restore saved tabs, then honour ?new=1 and ?sql= from links elsewhere in the app.
   const asked = params.get("new"), incoming = params.get("sql");
@@ -74,13 +75,13 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
     const target = editor.current?.statement();
     if (!tab || !target?.text.trim()) return toast("Write a query first");
     const next = explain ? { text: `EXPLAIN ${target.text}`, start: target.start - 8 } : target;
-    const kind = classify(next.text);
+    const kind = classify(next.text, dialect);
     if (!kind.readOnly && writes) return setAsking([next]);
     void execute(tab, next);
   };
   const startAll = () => {
     if (!tab) return;
-    if (writes && statements.some((s) => !classify(s.text).readOnly)) setAsking(statements);
+    if (writes && statements.some((s) => !classify(s.text, dialect).readOnly)) setAsking(statements);
     else void runAll(tab, statements);
   };
   const openQuery = (q: { name?: string; sql: string }) => {
@@ -90,7 +91,7 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
   };
 
   if (!ready) return null;
-  const danger = asking?.some((s) => classify(s.text).destructive) ?? false;
+  const danger = asking?.some((s) => classify(s.text, dialect).destructive) ?? false;
   const many = (asking?.length ?? 0) > 1;
   const side = <Side connectionId={id} onOpen={openQuery} tab={sideTab} onTab={setSideTab} />;
 

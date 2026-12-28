@@ -7,7 +7,8 @@ import { Input, Label } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { ACTIONS, COMMON_TYPES, newColumn, type Draft, type DraftColumn, type DraftRelation, type DraftTable, type Problem } from "@/shared/design";
+import { ACTIONS, actionsFor, COMMON_TYPES, FIRST_TYPE, newColumn, type Draft, type DraftColumn, type DraftRelation, type DraftTable, type Problem } from "@/shared/design";
+import type { Dialect } from "@/shared/sql";
 import { shortType } from "@/shared/format";
 import type { ReferentialAction } from "@/shared/metadata";
 
@@ -15,8 +16,8 @@ type Change = (fn: (draft: Draft) => Draft, merge?: string) => void;
 const Head = ({ title, onClose }: { title: ReactNode; onClose: () => void }) => <header className="flex items-center gap-2 border-b border-line py-2.5 pl-4 pr-2.5"><h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2><Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button></header>;
 const cell = "h-8 min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm outline-none hover:border-line-strong focus:border-verdigris focus:bg-panel pointer-coarse:h-11";
 
-export function TableEditor({ table, draft, schemas, problems, change, onClose, onRemove, onReference, onSelectRelation }: {
-  table: DraftTable; draft: Draft; schemas: string[]; problems: Problem[]; change: Change; onClose: () => void; onRemove: () => void; onReference: (target: string) => void; onSelectRelation: (id: string) => void;
+export function TableEditor({ table, draft, dialect, schemas, problems, change, onClose, onRemove, onReference, onSelectRelation }: {
+  table: DraftTable; draft: Draft; dialect: Dialect; schemas: string[]; problems: Problem[]; change: Change; onClose: () => void; onRemove: () => void; onReference: (target: string) => void; onSelectRelation: (id: string) => void;
 }) {
   const edit = (fn: (t: DraftTable) => DraftTable, merge?: string) => change((d) => ({ ...d, tables: d.tables.map((t) => (t.id === table.id ? fn(t) : t)) }), merge);
   const editColumn = (id: string, next: Partial<DraftColumn>, merge?: string) => edit((t) => ({ ...t, columns: t.columns.map((c) => (c.id === id ? { ...c, ...next } : c)) }), merge && `${id}:${merge}`);
@@ -46,15 +47,15 @@ export function TableEditor({ table, draft, schemas, problems, change, onClose, 
                     <button type="button" aria-label={`${c.name || "Column"}: primary key`} aria-pressed={c.primary} disabled={table.existing} title="Primary key" onClick={() => editColumn(c.id, { primary: !c.primary, nullable: c.primary ? c.nullable : false })} className={cn("flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover disabled:opacity-0 pointer-coarse:size-10", c.primary ? "text-copper" : "text-ink-3/45")}><KeyRound className="size-3.5" /></button>
                     <input value={c.name} placeholder="name" aria-label="Column name" spellCheck={false} onChange={(e) => editColumn(c.id, { name: e.target.value }, "name")} className={cn(cell, "flex-1")} />
                     <input value={c.type} list="draft-types" aria-label={`Type of ${c.name || "column"}`} spellCheck={false} onChange={(e) => editColumn(c.id, { type: e.target.value }, "type")} className={cn(cell, "w-32 font-mono text-xs [&::-webkit-calendar-picker-indicator]:!hidden")} />
-                    <ColumnOptions column={c} onChange={(next, merge) => editColumn(c.id, next, merge)} onRemove={() => removeColumn(c.id)} />
+                    <ColumnOptions column={c} dialect={dialect} onChange={(next, merge) => editColumn(c.id, next, merge)} onRemove={() => removeColumn(c.id)} />
                   </>
                 )}
               </li>
             ))}
           </ul>
-          <datalist id="draft-types">{COMMON_TYPES.map((t) => <option key={t} value={t} />)}</datalist>
+          <datalist id="draft-types">{COMMON_TYPES[dialect].map((t) => <option key={t} value={t} />)}</datalist>
           <div className="flex flex-wrap gap-1.5 px-2 pt-2">
-            <Button size="sm" onClick={() => edit((t) => ({ ...t, columns: [...t.columns, newColumn({ name: `column_${t.columns.length + 1}` })] }))}><Plus /> Column</Button>
+            <Button size="sm" onClick={() => edit((t) => ({ ...t, columns: [...t.columns, newColumn({ name: `column_${t.columns.length + 1}`, type: FIRST_TYPE[dialect] })] }))}><Plus /> Column</Button>
             <Menu>
               <MenuTrigger asChild><Button size="sm" disabled={!targets.length}><ArrowRight /> Reference</Button></MenuTrigger>
               <MenuContent align="start" className="max-h-72"><MenuLabel>Add a column that points to</MenuLabel>{targets.map((t) => <MenuItem key={t.id} onSelect={() => onReference(t.id)}>{t.schema}.{t.name}{t.id === table.id && <span className="ml-auto text-xs text-ink-3">itself</span>}</MenuItem>)}</MenuContent>
@@ -73,7 +74,7 @@ export function TableEditor({ table, draft, schemas, problems, change, onClose, 
   );
 }
 
-function ColumnOptions({ column: c, onChange, onRemove }: { column: DraftColumn; onChange: (next: Partial<DraftColumn>, merge?: string) => void; onRemove: () => void }) {
+function ColumnOptions({ column: c, dialect, onChange, onRemove }: { column: DraftColumn; dialect: Dialect; onChange: (next: Partial<DraftColumn>, merge?: string) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(false);
   const summary = [!c.nullable && !c.primary && "required", c.unique && "unique", c.default && "default"].filter(Boolean).join(", ");
   return (
@@ -82,7 +83,7 @@ function ColumnOptions({ column: c, onChange, onRemove }: { column: DraftColumn;
       <PopoverContent align="end" className="w-60 space-y-3">
         <label className="flex cursor-pointer items-center gap-2.5 text-sm"><Checkbox label="Required" checked={!c.nullable} onCheckedChange={(v) => !c.primary && onChange({ nullable: !v })} /> Required (NOT NULL)</label>
         <label className="flex cursor-pointer items-center gap-2.5 text-sm"><Checkbox label="Unique" checked={c.unique || c.primary} onCheckedChange={(v) => !c.primary && onChange({ unique: v })} /> Unique</label>
-        <div className="flex flex-col gap-1.5"><Label htmlFor={`default-${c.id}`}>Default</Label><Input id={`default-${c.id}`} value={c.default} onChange={(e) => onChange({ default: e.target.value }, "default")} placeholder="now()" spellCheck={false} className="font-mono text-xs" /></div>
+        <div className="flex flex-col gap-1.5"><Label htmlFor={`default-${c.id}`}>Default</Label><Input id={`default-${c.id}`} value={c.default} onChange={(e) => onChange({ default: e.target.value }, "default")} placeholder={dialect === "mysql" ? "CURRENT_TIMESTAMP" : "now()"} spellCheck={false} className="font-mono text-xs" /></div>
         <Button size="sm" variant="danger-ghost" className="-ml-2" onClick={() => { setOpen(false); onRemove(); }}><Trash2 /> Delete column</Button>
       </PopoverContent>
     </Popover>
@@ -91,7 +92,7 @@ function ColumnOptions({ column: c, onChange, onRemove }: { column: DraftColumn;
 
 const ACTION_LABEL: Record<ReferentialAction, string> = { "NO ACTION": "Stop the delete", RESTRICT: "Stop it immediately", CASCADE: "Delete these rows too", "SET NULL": "Set the column to NULL", "SET DEFAULT": "Set the column to its default" };
 
-export function RelationEditor({ relation: r, draft, change, onClose, onRemove }: { relation: DraftRelation; draft: Draft; change: Change; onClose: () => void; onRemove: () => void }) {
+export function RelationEditor({ relation: r, draft, dialect, change, onClose, onRemove }: { relation: DraftRelation; draft: Draft; dialect: Dialect; change: Change; onClose: () => void; onRemove: () => void }) {
   const source = draft.tables.find((t) => t.id === r.source), target = draft.tables.find((t) => t.id === r.target);
   const a = source?.columns.find((c) => c.id === r.sourceColumn), b = target?.columns.find((c) => c.id === r.targetColumn);
   if (!source || !target || !a || !b) return null;
@@ -104,7 +105,7 @@ export function RelationEditor({ relation: r, draft, change, onClose, onRemove }
         {end("Target", target, b)}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="on-delete">When a {target.name} row is deleted</Label>
-          <Select id="on-delete" disabled={r.existing} value={r.onDelete} onValueChange={(v) => change((d) => ({ ...d, relations: d.relations.map((x) => (x.id === r.id ? { ...x, onDelete: v as ReferentialAction } : x)) }))} options={ACTIONS.map((v) => ({ value: v, label: ACTION_LABEL[v] }))} />
+          <Select id="on-delete" disabled={r.existing} value={r.onDelete} onValueChange={(v) => change((d) => ({ ...d, relations: d.relations.map((x) => (x.id === r.id ? { ...x, onDelete: v as ReferentialAction } : x)) }))} options={(r.existing ? ACTIONS : actionsFor(dialect)).map((v) => ({ value: v, label: ACTION_LABEL[v] }))} />
         </div>
       </div>
       <footer className="border-t border-line px-4 py-2.5">{r.existing ? <p className="text-xs text-ink-2">This relationship is already in the database.</p> : <Button size="sm" variant="danger-ghost" className="-ml-2" onClick={onRemove}><Trash2 /> Delete relationship</Button>}</footer>

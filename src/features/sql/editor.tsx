@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { Skeleton } from "@/components/ui/feedback";
 import { useResolvedTheme } from "@/components/theme";
 import type { DatabaseSnapshot } from "@/shared/metadata";
-import { lineAndColumn, splitStatements } from "@/shared/sql";
+import { dialectOf, lineAndColumn, splitStatements, type Dialect } from "@/shared/sql";
 import type { Failure } from "@/stores/sql";
 import { complete } from "./completion";
 
@@ -16,6 +16,8 @@ export type EditorHandle = { statement: () => { text: string; start: number } | 
 
 /** The provider is registered once for the page and reads whichever schema is on screen. */
 let current: DatabaseSnapshot | null = null;
+const split = (sql: string) => splitStatements(sql, current ? dialectOf(current.engine) : "postgres");
+const LANGUAGE: Record<Dialect, string> = { postgres: "pgsql", mysql: "mysql" };
 let registered = false;
 
 /** Words Postgres doesn't reserve, so Monaco's grammar leaves them plain. They read as keywords all the same. */
@@ -45,7 +47,7 @@ function setup(monaco: Api) {
   });
   const K = monaco.languages.CompletionItemKind;
   const kinds = { table: K.Struct, column: K.Field, schema: K.Module, keyword: K.Keyword, function: K.Function, join: K.Reference };
-  monaco.languages.registerCompletionItemProvider("pgsql", {
+  monaco.languages.registerCompletionItemProvider(Object.values(LANGUAGE), {
     triggerCharacters: [".", " "],
     provideCompletionItems(model, position) {
       if (!current) return { suggestions: [] };
@@ -102,7 +104,7 @@ export function SqlEditor({ tabId, value, onChange, snapshot, failure, onRun, on
         }
         const sql = model.getValue();
         const at = model.getOffsetAt(instance.getPosition() ?? { lineNumber: 1, column: 1 });
-        const all = splitStatements(sql);
+        const all = split(sql);
         return (all.find((s) => at <= s.end + 1) ?? all.at(-1)) ?? null;
       },
       focus: () => instance.focus(),
@@ -115,7 +117,7 @@ export function SqlEditor({ tabId, value, onChange, snapshot, failure, onRun, on
     const marks = instance.createDecorationsCollection();
     const mark = () => {
       const model = instance.getModel();
-      const target = model && splitStatements(model.getValue()).length > 1 ? handleRef.current?.statement() : null;
+      const target = model && split(model.getValue()).length > 1 ? handleRef.current?.statement() : null;
       if (!model || !target) return marks.clear();
       const a = model.getPositionAt(target.start), b = model.getPositionAt(target.start + target.text.length);
       marks.set([{ range: new api.Range(a.lineNumber, 1, b.lineNumber, 1), options: { isWholeLine: true, linesDecorationsClassName: "sql-target" } }]);
@@ -131,7 +133,7 @@ export function SqlEditor({ tabId, value, onChange, snapshot, failure, onRun, on
   return (
     <Editor
       path={`quarry://${tabId}.sql`}
-      language="pgsql"
+      language={LANGUAGE[dialectOf(snapshot.engine)]}
       theme={`quarry-${theme}`}
       value={value}
       onChange={(v) => onChange(v ?? "")}
