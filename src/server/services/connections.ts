@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { ConnectionDto, ConnectionInput, ConnectionReport, connectionTest, connectionUpdate, SslMode } from "@/shared/connection";
-import { ENGINES, engineInfo } from "@/shared/engines";
+import { engineInfo, WORKING_ENGINES } from "@/shared/engines";
 import type { EngineId } from "@/shared/metadata";
 import { PostgresAdapter } from "../adapters/postgres";
 import { adapterFactory } from "../adapters/registry";
@@ -56,7 +56,7 @@ function secretsOf(row: Row): ConnectionSecrets {
 
 function assertSupported(engine: EngineId) {
   const factory = adapterFactory(engine);
-  if (!factory) throw new ConnectionError("unsupported", `${engineInfo(engine).label} isn't supported yet. Quarry works with ${ENGINES.filter((e) => e.available).map((e) => e.label).join(" and ")}.`);
+  if (!factory) throw new ConnectionError("unsupported", `${engineInfo(engine).label} isn't supported yet. Quarry works with ${WORKING_ENGINES}.`);
   return factory;
 }
 

@@ -1,6 +1,6 @@
 # Quarry
 
-Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run SQL, and chart the results. It works with PostgreSQL and MySQL (8.0.16 or later).
+Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run SQL, and chart the results. It works with PostgreSQL, MySQL (8.0.16 or later) and MariaDB (10.5 or later).
 
 ## Run it
 
@@ -13,7 +13,7 @@ pnpm dev
 
 Open http://localhost:3000, create an account, then choose **Open the sample database**. This adds a fictional coffee importer's database that runs inside the app, so you can try everything without a database of your own. The first start takes about 15 seconds while it loads.
 
-To connect your own database, choose **New connection** and paste a URL such as `postgresql://user:password@host:5432/database` or `mysql://user:password@host:3306/database`.
+To connect your own database, choose **New connection** and paste a URL such as `postgresql://user:password@host:5432/database`, `mysql://user:password@host:3306/database` or `mariadb://user:password@host:3306/database`. Many hosts call MariaDB "MySQL". If the server turns out to be the other one, the form says so and offers to switch.
 
 ### Try a real network connection
 
@@ -21,7 +21,7 @@ To connect your own database, choose **New connection** and paste a URL such as 
 docker compose up -d
 ```
 
-This starts a small PostgreSQL and a small MySQL, each with its own version of the sample database. `docker compose down` throws their contents away, so the next start is fresh.
+This starts a small PostgreSQL, MySQL and MariaDB, each with the sample database. To start only one, add its name, as in `docker compose up -d mariadb`. `docker compose down` throws their contents away, so the next start is fresh.
 
 | Database | Role | URL |
 |---|---|---|
@@ -29,6 +29,8 @@ This starts a small PostgreSQL and a small MySQL, each with its own version of t
 | PostgreSQL | Owner | `postgresql://quarry_admin:admin-password@localhost:55432/tidewater` |
 | MySQL | Read only | `mysql://quarry_reader:reader-password@localhost:53306/tidewater` |
 | MySQL | Owner | `mysql://quarry_admin:admin-password@localhost:53306/tidewater` |
+| MariaDB | Read only | `mariadb://quarry_reader:reader-password@localhost:53307/tidewater` |
+| MariaDB | Owner | `mariadb://quarry_admin:admin-password@localhost:53307/tidewater` |
 
 ## What's in it
 
@@ -44,9 +46,9 @@ This starts a small PostgreSQL and a small MySQL, each with its own version of t
 
 Press Ctrl K (⌘K on a Mac) to jump to any table, column or page.
 
-MariaDB, SQLite, SQL Server and MongoDB appear in the connection form as **Planned**. They have no adapter yet, and Quarry won't try to connect to them.
+SQLite, SQL Server and MongoDB appear in the connection form as **Planned**. They have no adapter yet, and Quarry won't try to connect to them.
 
-In MySQL a schema and a database are the same thing. Quarry shows the database you connect to, plus any other database its foreign keys or views reach.
+In MySQL and MariaDB a schema and a database are the same thing. Quarry shows the database you connect to, plus any other database its foreign keys or views reach.
 
 ## Reading and writing
 

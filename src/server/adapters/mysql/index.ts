@@ -4,10 +4,11 @@ import type { ConnectionReport } from "@/shared/connection";
 import { isView, type TableMeta } from "@/shared/metadata";
 import type { QueryResult } from "@/shared/query";
 import { classify, qualified } from "@/shared/sql";
-import { AppError } from "../../http/errors";
+import { AppError, ConnectionError } from "../../http/errors";
 import type { ConnectionSecrets, DatabaseAdapter } from "../types";
 import { toConnectionError, toQueryError } from "./errors";
 import { createPoolExecutor, type MysqlExecutor, type MysqlSession } from "./executor";
+import { isOn, MARIADB, MYSQL, type Flavor } from "./flavor";
 import { introspectMysql } from "./introspect";
 import { asShortText, asText, SelectBuilder } from "./statements";
 import { describeField, toCell } from "./values";
@@ -19,26 +20,28 @@ const EXPORT_ROW_CAP = 1_000_000;
 /** Statements whose number of changed rows is worth reporting. */
 const COUNTED = new Set(["insert", "update", "delete", "replace", "with"]);
 
-const conditions = (table: TableMeta, spec: { filters: Parameters<SelectBuilder["filter"]>[0][]; search: string }) => {
-  const q = new SelectBuilder(table);
+const conditions = (table: TableMeta, flavor: Flavor, spec: { filters: Parameters<SelectBuilder["filter"]>[0][]; search: string }) => {
+  const q = new SelectBuilder(table, flavor);
   spec.filters.forEach((f) => q.filter(f));
   q.search(spec.search);
   return q;
 };
 
 /** Whether this user could change data, going by its grants. Used to suggest a read-only user. */
-async function canWrite(s: MysqlSession): Promise<boolean> {
+async function canWrite(s: MysqlSession, flavor: Flavor): Promise<boolean> {
   const [[readOnly, roles]] = await s.query("SELECT @@GLOBAL.read_only, CURRENT_ROLE()");
-  if (readOnly === "1") return false;
-  // The list of roles comes from the server already quoted.
-  const grants = await s.query(`SHOW GRANTS FOR CURRENT_USER()${roles && roles !== "NONE" ? ` USING ${roles}` : ""}`);
+  if (isOn(readOnly)) return false;
+  const grants = await s.query(flavor.grants(roles));
   return grants.some(([grant]) => /\b(ALL PRIVILEGES|INSERT|UPDATE|DELETE)\b/.test(grant!.split(" ON ")[0]));
 }
 
+/** Serves MySQL and MariaDB. */
 export class MysqlAdapter implements DatabaseAdapter {
-  readonly engine = "mysql" as const;
+  readonly engine;
 
-  constructor(private readonly executor: MysqlExecutor) {}
+  constructor(private readonly executor: MysqlExecutor, private readonly flavor: Flavor) {
+    this.engine = flavor.engine;
+  }
 
   async probe(): Promise<ConnectionReport> {
     const started = performance.now();
@@ -47,30 +50,30 @@ export class MysqlAdapter implements DatabaseAdapter {
         const pinged = performance.now();
         await s.query("SELECT 1");
         const latencyMs = Math.max(1, Math.round(performance.now() - pinged));
-        return { state: "connected", message: "Connected.", latencyMs, version: this.executor.version, encrypted: this.executor.encrypted, canWrite: await canWrite(s) };
+        return { state: "connected", message: "Connected.", latencyMs, version: this.executor.version, encrypted: this.executor.encrypted, canWrite: await canWrite(s, this.flavor) };
       });
     } catch (error) {
       const mapped = toConnectionError(error);
       return {
         state: mapped.extra.state ?? "failed", message: mapped.message, latencyMs: Math.round(performance.now() - started),
-        version: null, encrypted: null, canWrite: null,
+        version: null, encrypted: null, canWrite: null, ...(mapped instanceof ConnectionError && mapped.actual ? { actual: mapped.actual } : {}),
       };
     }
   }
 
   introspect() {
-    return this.guard(() => this.executor.session({ timeoutMs: 45_000, mode: "read" }, (s) => introspectMysql(s, this.executor.version)));
+    return this.guard(() => this.executor.session({ timeoutMs: 45_000, mode: "read" }, (s) => introspectMysql(s, this.flavor, this.executor.version)));
   }
 
   browse: DatabaseAdapter["browse"] = (table, spec) =>
     this.guard(async (): Promise<BrowseResult> => {
-      const q = conditions(table, spec);
+      const q = conditions(table, this.flavor, spec);
       const seek = spec.after && !spec.sort.length;
       const display = q.display(spec.sort, `\nLIMIT ${spec.pageSize}${spec.page ? ` OFFSET ${spec.page * spec.pageSize}` : ""};`);
       if (seek) q.after(spec.after!);
       const offset = seek ? 0 : spec.page * spec.pageSize;
       // One extra row tells us whether there is a next page without counting.
-      const sql = q.select(table.columns.map((c) => asShortText(c, CELL_LIMIT + 1)).join(", ") || "NULL", spec.sort, `\nLIMIT ${spec.pageSize + 1} OFFSET ${offset}`);
+      const sql = q.select(table.columns.map((c) => asShortText(c, this.flavor, CELL_LIMIT + 1)).join(", ") || "NULL", spec.sort, `\nLIMIT ${spec.pageSize + 1} OFFSET ${offset}`);
       const started = performance.now();
       const rows = await this.executor.session({ timeoutMs: 20_000, mode: "read" }, (s) => s.query(sql, q.params));
       const durationMs = performance.now() - started;
@@ -90,7 +93,7 @@ export class MysqlAdapter implements DatabaseAdapter {
       const filtered = spec.filters.length > 0 || spec.search.trim() !== "";
       const estimate = filtered ? null : table.rowEstimate;
       if (!spec.exact && estimate !== null && estimate > 200_000) return { count: estimate, exact: false };
-      const q = conditions(table, spec);
+      const q = conditions(table, this.flavor, spec);
       try {
         const [[total]] = await this.executor.session({ timeoutMs: spec.exact ? 60_000 : 5_000, mode: "read" }, (s) => s.query(q.select("COUNT(*)", null), q.params));
         return { count: Number(total), exact: true };
@@ -105,12 +108,12 @@ export class MysqlAdapter implements DatabaseAdapter {
     this.guard(async () => {
       const names = Object.keys(key);
       if (!names.length) throw new AppError("invalid", "A key is required to load one row.");
-      const q = conditions(table, { filters: names.map((column) => ({ column, op: "eq", value: key[column] })), search: "" });
-      const rows = await this.executor.session({ timeoutMs: 10_000, mode: "read" }, (s) => s.query(q.select(table.columns.map((c) => asShortText(c, RESULT_CELL_LIMIT * 10)).join(", "), null, " LIMIT 1"), q.params));
+      const q = conditions(table, this.flavor, { filters: names.map((column) => ({ column, op: "eq", value: key[column] })), search: "" });
+      const rows = await this.executor.session({ timeoutMs: 10_000, mode: "read" }, (s) => s.query(q.select(table.columns.map((c) => asShortText(c, this.flavor, RESULT_CELL_LIMIT * 10)).join(", "), null, " LIMIT 1"), q.params));
       return { columns: columnsOf(table), row: rows[0] ?? null };
     });
 
-  /** MySQL writes the statement itself, so tables get it too: it's exact down to partitions and character sets. */
+  /** The server writes the statement itself, so tables get it too: it's exact down to partitions and character sets. */
   definition: DatabaseAdapter["definition"] = async (table) => {
     const view = isView(table.kind);
     try {
@@ -123,10 +126,10 @@ export class MysqlAdapter implements DatabaseAdapter {
   };
 
   async *stream(...[table, spec, signal]: Parameters<DatabaseAdapter["stream"]>): ReturnType<DatabaseAdapter["stream"]> {
-    const q = conditions(table, spec);
+    const q = conditions(table, this.flavor, spec);
     const chosen = spec.columns?.length ? spec.columns.map((c) => q.column(c)) : table.columns;
     const columns = chosen.map((c) => ({ name: c.name, type: c.type, family: c.family }));
-    const sql = q.select(chosen.map((c) => asText(c)).join(", "), spec.sort, `\nLIMIT ${EXPORT_ROW_CAP}`);
+    const sql = q.select(chosen.map((c) => asText(c, this.flavor)).join(", "), spec.sort, `\nLIMIT ${EXPORT_ROW_CAP}`);
 
     // The session must stay open while the consumer pulls, so batches are handed over one at a time.
     type Batch = { rows: Cell[][]; done: boolean };
@@ -225,5 +228,6 @@ export function readableView(sql: string): string {
   })};`;
 }
 
-export const createMysqlAdapter = async (secrets: ConnectionSecrets): Promise<DatabaseAdapter> =>
-  new MysqlAdapter(await createPoolExecutor(secrets));
+const factory = (flavor: Flavor) => async (secrets: ConnectionSecrets): Promise<DatabaseAdapter> => new MysqlAdapter(await createPoolExecutor(secrets, flavor), flavor);
+export const createMysqlAdapter = factory(MYSQL);
+export const createMariadbAdapter = factory(MARIADB);

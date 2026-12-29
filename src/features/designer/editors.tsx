@@ -7,7 +7,7 @@ import { Input, Label } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { ACTIONS, actionsFor, COMMON_TYPES, FIRST_TYPE, newColumn, type Draft, type DraftColumn, type DraftRelation, type DraftTable, type Problem } from "@/shared/design";
+import { ACTIONS, actionsFor, FIRST_TYPE, newColumn, type Draft, type DraftColumn, type DraftRelation, type DraftTable, type Problem } from "@/shared/design";
 import type { Dialect } from "@/shared/sql";
 import { shortType } from "@/shared/format";
 import type { ReferentialAction } from "@/shared/metadata";
@@ -16,8 +16,8 @@ type Change = (fn: (draft: Draft) => Draft, merge?: string) => void;
 const Head = ({ title, onClose }: { title: ReactNode; onClose: () => void }) => <header className="flex items-center gap-2 border-b border-line py-2.5 pl-4 pr-2.5"><h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2><Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button></header>;
 const cell = "h-8 min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm outline-none hover:border-line-strong focus:border-verdigris focus:bg-panel pointer-coarse:h-11";
 
-export function TableEditor({ table, draft, dialect, schemas, problems, change, onClose, onRemove, onReference, onSelectRelation }: {
-  table: DraftTable; draft: Draft; dialect: Dialect; schemas: string[]; problems: Problem[]; change: Change; onClose: () => void; onRemove: () => void; onReference: (target: string) => void; onSelectRelation: (id: string) => void;
+export function TableEditor({ table, draft, dialect, types, schemas, problems, change, onClose, onRemove, onReference, onSelectRelation }: {
+  table: DraftTable; draft: Draft; dialect: Dialect; types: string[]; schemas: string[]; problems: Problem[]; change: Change; onClose: () => void; onRemove: () => void; onReference: (target: string) => void; onSelectRelation: (id: string) => void;
 }) {
   const edit = (fn: (t: DraftTable) => DraftTable, merge?: string) => change((d) => ({ ...d, tables: d.tables.map((t) => (t.id === table.id ? fn(t) : t)) }), merge);
   const editColumn = (id: string, next: Partial<DraftColumn>, merge?: string) => edit((t) => ({ ...t, columns: t.columns.map((c) => (c.id === id ? { ...c, ...next } : c)) }), merge && `${id}:${merge}`);
@@ -53,7 +53,7 @@ export function TableEditor({ table, draft, dialect, schemas, problems, change, 
               </li>
             ))}
           </ul>
-          <datalist id="draft-types">{COMMON_TYPES[dialect].map((t) => <option key={t} value={t} />)}</datalist>
+          <datalist id="draft-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
           <div className="flex flex-wrap gap-1.5 px-2 pt-2">
             <Button size="sm" onClick={() => edit((t) => ({ ...t, columns: [...t.columns, newColumn({ name: `column_${t.columns.length + 1}`, type: FIRST_TYPE[dialect] })] }))}><Plus /> Column</Button>
             <Menu>

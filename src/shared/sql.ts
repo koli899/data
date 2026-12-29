@@ -1,6 +1,6 @@
 import type { EngineId } from "./metadata";
 
-/** The SQL a server speaks. MariaDB will share MySQL's. */
+/** The SQL a server speaks. MariaDB shares MySQL's. */
 export type Dialect = "postgres" | "mysql";
 export const dialectOf = (engine: EngineId): Dialect => (engine === "mysql" || engine === "mariadb" ? "mysql" : "postgres");
 
@@ -30,8 +30,9 @@ const runsAt = (sql: string, i: number) => {
 
 function skipMysql(sql: string, i: number): number | null {
   const ch = sql[i], next = sql[i + 1];
-  // Two dashes only start a comment when a space follows: 5--3 is arithmetic.
-  if (ch === "#" || (ch === "-" && next === "-" && (i + 2 >= sql.length || /\s/.test(sql[i + 2])))) return lineEnd(sql, i);
+  // Two dashes only start a comment when a space or control character follows: 5--3 is arithmetic. Exactly as the
+  // server sees it, so not \s: that also matches the no-break space, and would hide code that the server runs.
+  if (ch === "#" || (ch === "-" && next === "-" && (i + 2 >= sql.length || sql[i + 2] <= " " || sql[i + 2] === "\x7f"))) return lineEnd(sql, i);
   if (ch === "/" && next === "*" && !runsAt(sql, i)) {
     const end = sql.indexOf("*/", i + 2);
     return end < 0 ? sql.length : end + 2;
@@ -52,7 +53,11 @@ function skipMysql(sql: string, i: number): number | null {
 function skipPostgres(sql: string, i: number): number | null {
   const ch = sql[i];
   const next = sql[i + 1];
-  if (ch === "-" && next === "-") return lineEnd(sql, i);
+  if (ch === "-" && next === "-") {
+    // Here a carriage return ends the comment too.
+    const end = sql.indexOf("\r", i), line = lineEnd(sql, i);
+    return end < 0 ? line : Math.min(end, line);
+  }
   if (ch === "/" && next === "*") {
     let depth = 1; // Postgres block comments nest.
     let j = i + 2;
@@ -125,7 +130,8 @@ export function splitStatements(sql: string, dialect: Dialect = "postgres"): Sta
       WORD.lastIndex = i;
       // A name may hold a $, but in END$$ the delimiter wins.
       const word = WORD.exec(sql)![0].split(delimiter)[0].toLowerCase();
-      if (word === "begin" || word === "case") { if (depth > 0 || ROUTINE.test(skeleton(sql.slice(start, i), dialect))) depth++; }
+      // BEGIN alone starts a transaction. MariaDB's BEGIN NOT ATOMIC starts a block outside a routine.
+      if (word === "begin" || word === "case") { if (depth > 0 || ROUTINE.test(skeleton(sql.slice(start, i), dialect)) || /^begin\s+not\s+atomic\b/i.test(sql.slice(i, i + 40))) depth++; }
       else if (word === "end" && depth > 0) {
         // END CASE closes a block. END IF and the loops close one that was never counted.
         const closes = /^\s+(case|if|loop|while|repeat)\b/i.exec(sql.slice(i + 3, i + 40));
@@ -194,12 +200,14 @@ function classifyMysql(sql: string): StatementKind {
   const hidden = /\/\*M?!/.test(raw);
   const body = raw.replace(/\/\*M?!\d*|\*\//g, " ").trim().replace(/^\(+\s*/, "");
   const verb = (/^[a-z]+/i.exec(body)?.[0] ?? "").toLowerCase();
-  let readOnly = MYSQL_READ_VERBS.has(verb) && !hidden;
+  // MariaDB writes EXPLAIN ANALYZE as ANALYZE SELECT. ANALYZE TABLE is something else, and ends the transaction it's in.
+  const analyzes = /^analyze\s+(format\s*=\s*\w+\s+)?[(\s]*(select|with)\b/i.test(body);
+  let readOnly = (MYSQL_READ_VERBS.has(verb) || analyzes) && !hidden;
   // INTO writes a file on the server or a variable. These are reserved words, so a bare match is never a column.
   if (verb !== "show" && /\binto\b/i.test(body)) readOnly = false;
   if (/\bfor\s+(update|share)\b|\block\s+in\s+share\s+mode\b/i.test(body)) readOnly = false;
   if (verb === "with" && /\b(update|delete)\b/i.test(body)) readOnly = false;
-  if (/^(explain|describe|desc)$/.test(verb) && /\banalyze\b/i.test(body) && /\b(insert|update|delete|replace\s+into)\b/i.test(body)) readOnly = false;
+  if (/^(explain|describe|desc|analyze)$/.test(verb) && /\banalyze\b/i.test(body) && /\b(insert|update|delete|replace\s+into)\b/i.test(body)) readOnly = false;
   return { verb, readOnly, cursorable: readOnly && ["select", "with", "values", "table"].includes(verb), destructive: destroys(body) };
 }
 
@@ -225,9 +233,10 @@ const RESERVED = new Set(
   "all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create current_date current_role current_time current_timestamp current_user default deferrable desc distinct do else end except false fetch for foreign from grant group having in initially intersect into lateral leading limit localtime localtimestamp not null offset on only or order placing primary references returning select session_user some symmetric table then to trailing true union unique user using variadic when where window with".split(" "),
 );
 
-/** Every word MySQL 8 and 9 reserve, from information_schema.keywords. */
+/** Every word MySQL 8 and 9 reserve, from information_schema.keywords, and then those that MariaDB 10.5 to 12 can't read as a bare name. */
 const MYSQL_RESERVED = new Set(
-  "accessible add all alter analyze and as asc asensitive before between bigint binary blob both by call cascade case change char character check collate column condition constraint continue convert create cross cube cume_dist current_date current_time current_timestamp current_user cursor database databases day_hour day_microsecond day_minute day_second dec decimal declare default delayed delete dense_rank desc describe deterministic distinct distinctrow div double drop dual each else elseif empty enclosed escaped except exists exit explain false fetch first_value float float4 float8 for force foreign from fulltext function generated get grant group grouping groups having high_priority hour_microsecond hour_minute hour_second if ignore in index infile inner inout insensitive insert int int1 int2 int3 int4 int8 integer intersect interval into io_after_gtids io_before_gtids is iterate join json_table key keys kill lag last_value lateral lead leading leave left library like limit linear lines load localtime localtimestamp lock long longblob longtext loop low_priority manual match maxvalue mediumblob mediumint mediumtext middleint minute_microsecond minute_second mod modifies natural no_write_to_binlog not nth_value ntile null numeric of on optimize optimizer_costs option optionally or order out outer outfile over parallel partition percent_rank precision primary procedure purge qualify range rank read read_write reads real recursive references regexp release rename repeat replace require resignal restrict return revoke right rlike row row_number rows schema schemas second_microsecond select sensitive separator sets set show signal smallint spatial specific sql sql_big_result sql_calc_found_rows sql_small_result sqlexception sqlstate sqlwarning ssl starting stored straight_join system table tablesample terminated then tinyblob tinyint tinytext to trailing trigger true undo union unique unlock unsigned update usage use using utc_date utc_time utc_timestamp values varbinary varchar varcharacter varying virtual when where while window with write xor year_month zerofill".split(" "),
+  ("accessible add all alter analyze and as asc asensitive before between bigint binary blob both by call cascade case change char character check collate column condition constraint continue convert create cross cube cume_dist current_date current_time current_timestamp current_user cursor database databases day_hour day_microsecond day_minute day_second dec decimal declare default delayed delete dense_rank desc describe deterministic distinct distinctrow div double drop dual each else elseif empty enclosed escaped except exists exit explain false fetch first_value float float4 float8 for force foreign from fulltext function generated get grant group grouping groups having high_priority hour_microsecond hour_minute hour_second if ignore in index infile inner inout insensitive insert int int1 int2 int3 int4 int8 integer intersect interval into io_after_gtids io_before_gtids is iterate join json_table key keys kill lag last_value lateral lead leading leave left library like limit linear lines load localtime localtimestamp lock long longblob longtext loop low_priority manual match maxvalue mediumblob mediumint mediumtext middleint minute_microsecond minute_second mod modifies natural no_write_to_binlog not nth_value ntile null numeric of on optimize optimizer_costs option optionally or order out outer outfile over parallel partition percent_rank precision primary procedure purge qualify range rank read read_write reads real recursive references regexp release rename repeat replace require resignal restrict return revoke right rlike row row_number rows schema schemas second_microsecond select sensitive separator sets set show signal smallint spatial specific sql sql_big_result sql_calc_found_rows sql_small_result sqlexception sqlstate sqlwarning ssl starting stored straight_join system table tablesample terminated then tinyblob tinyint tinytext to trailing trigger true undo union unique unlock unsigned update usage use using utc_date utc_time utc_timestamp values varbinary varchar varcharacter varying virtual when where while window with write xor year_month zerofill" +
+    " conversion current_path current_role delete_domain_id do_domain_ids ignore_domain_ids master_demote_to_replica master_demote_to_slave master_ssl_verify_server_cert offset page_checksum parse_vcol_expr portion ref_system_id returning sql_after_gtids sql_before_gtids sql_buffer_result sql_cache sql_no_cache stats_auto_recalc stats_persistent stats_sample_pages vector").split(" "),
 );
 
 /** Quotes only when needed so generated SQL stays readable. Always safe. */
@@ -248,6 +257,8 @@ export const redactSecrets = (sql: string) =>
   sql
     .replace(/(\bpassword\s+)(?:e)?'(?:[^']|'')*'/gi, "$1'***'")
     .replace(/(\bpassword\s*=\s*)[^\s'"&;,)]+/gi, "$1***")
+    // MariaDB: IDENTIFIED VIA ed25519 USING PASSWORD('...'), SET PASSWORD = PASSWORD('...')
+    .replace(/(\bpassword\s*\(\s*|\bidentified\s+via\s[^;']*?\busing\s+)(?:'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*")/gi, "$1'***'")
     // MySQL: CREATE USER ... IDENTIFIED BY '...', SET PASSWORD = '...', SOURCE_PASSWORD = '...'
     .replace(/(\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+|\bset\s+password\b[^;=]*=\s*|\breplace\s+|\w_password\s*=\s*)(?:'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*")/gi, "$1'***'")
     .replace(/(\b[a-z][\w+.-]*:\/\/[^\s:/@']+:)[^\s@']+@/gi, "$1***@");

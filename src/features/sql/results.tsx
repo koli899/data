@@ -14,6 +14,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { downloadText, safeName } from "@/lib/download";
 import type { Sort } from "@/shared/browse";
 import { formatDuration, formatNumber, plural } from "@/shared/format";
+import { isTextPlan } from "@/shared/query";
 import { toCsv, toJson, toTsv } from "@/shared/serialize";
 import { EMPTY_LAYOUT, type GridLayout } from "@/stores/grid";
 import type { Run } from "@/stores/sql";
@@ -41,7 +42,7 @@ export function Results({ run, name, connectionId, onCancel, onReveal }: { run: 
     );
   }
   const { result } = run;
-  if (/^explain/i.test(result.command) || (result.columns.length === 1 && result.columns[0].name === "QUERY PLAN")) return <Plan rows={result.rows} ms={result.durationMs} />;
+  if (isTextPlan(result)) return <Plan rows={result.rows} ms={result.durationMs} />;
   if (!result.columns.length) {
     return <EmptyState className="h-full py-6" title={`${result.command} finished`}>{result.affected !== null && `${plural(result.affected, "row")} affected. `}Took {formatDuration(result.durationMs)}.</EmptyState>;
   }
@@ -73,7 +74,7 @@ function Plan({ rows, ms }: { rows: (string | null)[][]; ms: number }) {
         {text.split("\n").map((line, i) => {
           // Indentation and costs recede so the shape of the plan stands out.
           const m = /^(\s*(?:->\s*)?)(.*?)(\s*\(cost=.*)?$/.exec(line)!;
-          return <div key={i}><span className="text-ink-3">{m[1]}</span><span className={/Seq Scan/.test(m[2]) ? "text-copper" : undefined}>{m[2]}</span><span className="text-ink-3">{m[3]}</span></div>;
+          return <div key={i}><span className="text-ink-3">{m[1]}</span><span className={/Seq Scan|Table scan/.test(m[2]) ? "text-copper" : undefined}>{m[2]}</span><span className="text-ink-3">{m[3]}</span></div>;
         })}
       </pre>
     </div>

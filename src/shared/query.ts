@@ -47,3 +47,7 @@ export const savedQueryInput = z.object({
   sql: z.string().min(1).max(200_000),
 });
 export type SavedQuery = { id: string; connectionId: string; name: string; sql: string; updatedAt: string };
+
+/** A plan written as text in one column. MySQL and MariaDB answer a plain EXPLAIN with a table instead, which is shown as one. */
+export const isTextPlan = ({ columns, command }: Pick<QueryResult, "columns" | "command">) =>
+  columns.length === 1 && (columns[0].name === "QUERY PLAN" || /^(explain|analyze)$/i.test(command));

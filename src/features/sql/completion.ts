@@ -26,7 +26,7 @@ const TABLE = String.raw`(${NAME}(?:\s*\.\s*${NAME})?)(?:\s+(?:as\s+)?(${ALIAS})
 function resolve(snapshot: DatabaseSnapshot, path: string[]): TableMeta | undefined {
   const [schema, name] = path.length > 1 ? path.slice(-2) : [null, path[0]];
   // MySQL on Windows and macOS doesn't care about capitals in table names, so neither does this.
-  const same = snapshot.engine === "mysql" ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b;
+  const same = dialectOf(snapshot.engine) === "mysql" ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b;
   const hits = snapshot.tables.filter((t) => same(t.name, name) && (schema === null || same(t.schema, schema)));
   const home = homeSchema(snapshot);
   return hits.find((t) => t.schema === home) ?? hits[0];

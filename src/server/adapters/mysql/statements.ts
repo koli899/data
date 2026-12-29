@@ -3,6 +3,7 @@ import type { Filter, Sort } from "@/shared/browse";
 import type { ColumnMeta, TableMeta, TypeFamily } from "@/shared/metadata";
 import { qualified, quoteIdent, quoteText } from "@/shared/sql";
 import { AppError } from "../../http/errors";
+import type { Flavor } from "./flavor";
 import { isFlag } from "./values";
 
 const ident = (name: string) => quoteIdent(name, "mysql");
@@ -18,22 +19,24 @@ const isDate = (value: string) => {
 };
 const base = (type: string) => /^[a-z]+/i.exec(type)?.[0].toLowerCase() ?? "";
 
+const GEOMETRY = /^(geometry|geom(etry)?collection|(multi)?(point|linestring|polygon))$/;
+
 /** An expression that prints a column exactly as Quarry shows it. */
-export function asText(column: ColumnMeta, prefix = ""): string {
-  const id = prefix + ident(column.name), type = base(column.type);
+export function asText(column: ColumnMeta, flavor: Flavor): string {
+  const id = ident(column.name), type = base(column.type);
   if (isFlag(column.type)) return `CASE ${id} WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE CAST(${id} + 0 AS CHAR) END`;
   if (type === "bit") return `CAST(${id} + 0 AS CHAR)`;
   if (column.family === "binary") return `LOWER(CONCAT('0x', HEX(${id})))`;
-  if (type === "vector") return `VECTOR_TO_STRING(${id})`;
-  if (column.family === "other") return `ST_AsText(${id})`;
+  if (type === "vector") return `${flavor.vectorText}(${id})`;
+  if (GEOMETRY.test(type)) return `ST_AsText(${id})`;
   return column.family === "text" ? id : `CAST(${id} AS CHAR)`;
 }
 
 /** The same, cut on the server, for types that can hold megabytes. */
-export function asShortText(column: ColumnMeta, limit: number): string {
+export function asShortText(column: ColumnMeta, flavor: Flavor, limit: number): string {
   // Two hex digits per byte. Cutting the bytes first saves the server from printing a whole file.
   if (column.family === "binary") return `LOWER(CONCAT('0x', HEX(LEFT(${ident(column.name)}, ${Math.ceil(limit / 2)}))))`;
-  return ["text", "json", "array", "other"].includes(column.family) ? `LEFT(${asText(column)}, ${limit})` : asText(column);
+  return ["text", "json", "array", "other"].includes(column.family) ? `LEFT(${asText(column, flavor)}, ${limit})` : asText(column, flavor);
 }
 
 /**
@@ -44,7 +47,7 @@ export function asShortText(column: ColumnMeta, limit: number): string {
 export class SelectBuilder {
   private readonly where: { run: string; show: string; params: string[] }[] = [];
 
-  constructor(readonly table: TableMeta) {}
+  constructor(readonly table: TableMeta, private readonly flavor: Flavor) {}
 
   get params() {
     return this.where.flatMap((w) => w.params);
@@ -87,8 +90,8 @@ export class SelectBuilder {
   }
 
   private compare(column: ColumnMeta, symbol: string, raw: string) {
-    // A JSON value never equals a string, but its text does.
-    const left = column.family === "json" || column.family === "other" ? asText(column) : ident(column.name);
+    // A JSON value or a shape never equals a string, but its text does.
+    const left = column.family === "json" || GEOMETRY.test(base(column.type)) ? asText(column, this.flavor) : ident(column.name);
     const v = this.value(column, raw);
     return { run: `${left} ${symbol} ${v.run}`, show: `${left} ${symbol} ${v.show}`, params: [v.param] };
   }
@@ -99,7 +102,7 @@ export class SelectBuilder {
     const special = /[%_\\]/.test(value);
     const text = special ? value.replace(/[%_|]/g, "|$&") : value;
     const pattern = `${start ? "" : "%"}${text.toLowerCase()}%`;
-    const left = column.family === "number" ? asText(column) : `LOWER(${asText(column)})`, tail = special ? " ESCAPE '|'" : "";
+    const left = column.family === "number" ? asText(column, this.flavor) : `LOWER(${asText(column, this.flavor)})`, tail = special ? " ESCAPE '|'" : "";
     return { run: `${left} LIKE ?${tail}`, show: `${left} LIKE ${quoteText(pattern, "mysql")}${tail}`, params: [pattern] };
   }
 
@@ -119,7 +122,7 @@ export class SelectBuilder {
       }
       case "in": {
         const all = value.split(",").map((v) => v.trim()).filter(Boolean).slice(0, 100).map((v) => this.value(column, v));
-        const left = column.family === "json" ? asText(column) : ident(name);
+        const left = column.family === "json" ? asText(column, this.flavor) : ident(name);
         this.where.push(all.length ? { run: `${left} IN (${all.map((v) => v.run).join(", ")})`, show: `${left} IN (${all.map((v) => v.show).join(", ")})`, params: all.map((v) => v.param) } : plain("FALSE"));
         break;
       }
@@ -129,7 +132,7 @@ export class SelectBuilder {
 
   search(term: string) {
     if (!term.trim()) return;
-    const searchable: TypeFamily[] = ["text", "enum", "array", "number", "json"];
+    const searchable: TypeFamily[] = ["text", "enum", "uuid", "array", "number", "json"];
     const parts = this.table.columns.filter((c) => searchable.includes(c.family)).map((c) => this.like(c, term.trim(), false));
     this.where.push(parts.length
       ? { run: `(${parts.map((p) => p.run).join(" OR ")})`, show: `(${parts.map((p) => p.show).join(" OR ")})`, params: parts.flatMap((p) => p.params) }
