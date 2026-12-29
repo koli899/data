@@ -16,7 +16,7 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CONNECTION_COLORS, CONNECTION_STATES, connectionInput, detectProvider, parseConnectionUrl, type ConnectionDto, type ConnectionReport } from "@/shared/connection";
-import { ENGINES, engineInfo } from "@/shared/engines";
+import { ENGINES, engineInfo, WORKING_ENGINES } from "@/shared/engines";
 import { ConnectionPath, type PathState } from "./connection-path";
 
 const formSchema = connectionInput.extend({ password: z.string().max(1024).optional() });
@@ -30,7 +30,6 @@ const SSL_OPTIONS = [
   { value: "disable", label: "Off", hint: "Never encrypt" },
 ];
 
-const WORKING = ENGINES.filter((e) => e.available).map((e) => e.label).join(" and ");
 const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "password", "sslMode", "sslCa"] as const;
 
 export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; onDone: (connection: ConnectionDto) => void }) {
@@ -99,7 +98,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     setUrlNote(
       engineInfo(parsed.engine).available
         ? { tone: "ok", text: `${engineInfo(parsed.engine).label}${parsed.provider ? ` on ${parsed.provider}` : ""} detected. The fields below are filled in.` }
-        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry connects to ${WORKING} so far.` },
+        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry connects to ${WORKING_ENGINES} so far.` },
     );
   };
 
@@ -107,6 +106,13 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     const report = test.data?.state === "connected" ? test.data : await test.mutateAsync(v).catch(() => null);
     if (report?.state === "connected") save.mutate(v);
   });
+
+  /** Hosts often call MariaDB "MySQL". The test finds out, and this puts it right. */
+  const switchTo = (id: ConnectionDto["engine"]) => {
+    form.setValue("engine", id, { shouldDirty: true });
+    if (urlNote) setUrlNote({ tone: "ok", text: `Switched to ${engineInfo(id).label}. The other fields stay as they are.` });
+    void form.handleSubmit((v) => test.mutate(v))();
+  };
 
   const report = test.data;
   const path: PathState = test.isPending ? "testing" : report ? (report.state === "connected" ? "ok" : "failed") : test.isError ? "failed" : "idle";
@@ -198,7 +204,10 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
                   <div className="rounded-lg bg-danger-soft p-3">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-danger"><CircleX className="size-4" /> {report ? CONNECTION_STATES[report.state].label : "Couldn't run the test"}</p>
                     <p className="mt-1 text-xs text-ink-2">{report?.message ?? errorMessage(test.error)}</p>
-                    {report && report.state !== "unsupported" && report.state !== "blocked" && (
+                    {report?.actual && engineInfo(report.actual).available && (
+                      <Button size="sm" className="mt-3" onClick={() => switchTo(report.actual!)}>Use {engineInfo(report.actual).label}</Button>
+                    )}
+                    {report && !["unsupported", "wrong_engine", "blocked"].includes(report.state) && (
                       <button type="button" className="mt-2 text-xs font-medium underline underline-offset-4" onClick={form.handleSubmit((v) => save.mutate(v))}>Save without connecting</button>
                     )}
                   </div>

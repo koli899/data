@@ -42,7 +42,7 @@ Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/
 1. Create `src/server/adapters/<engine>` and implement `DatabaseAdapter` from `src/server/adapters/types.ts`.
 2. Add one line to `src/server/adapters/registry.ts`.
 3. Set `available: true` for the engine in `src/shared/engines.ts`. Until then the form shows it as Planned.
-4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode.
+4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode. Servers that speak MySQL's SQL also run `tests/mysql-suite.ts`.
 
 Outside the adapter, the code that differs between engines takes a `Dialect` (`src/shared/sql.ts`), which is `postgres` or `mysql`. It covers splitting and classifying scripts, quoting, chart queries (`src/shared/chart.ts`, `src/shared/chart-mysql.ts`), the schema designer (`src/shared/design.ts`) and completion (`src/features/sql/completion.ts`). An engine that speaks another kind of SQL needs a new dialect in each of those. MongoDB also needs a different query editor, because it doesn't use SQL.
 
@@ -53,8 +53,22 @@ Outside the adapter, the code that differs between engines takes a `Dialect` (`s
 - **Stopping a query:** MySQL's own time limit only covers `SELECT`, so the executor also keeps a timer and sends `KILL QUERY` from a second connection.
 - **Large results:** there is no cursor to read through, so `sql_select_limit` and the row limit stop the server early.
 - **Table definitions:** they come from `SHOW CREATE TABLE`. For PostgreSQL they are rebuilt from the snapshot (`src/shared/ddl.ts`).
-- **Versions:** MySQL 8.0.16 is the oldest that works. Older servers, MariaDB and TiDB are refused with a message that says so. The tests have run against 8.0.16, 8.0.19, 8.4 and 9.7. To try another server that holds the sample data, set `MYSQL_TEST_PORT`.
+- **Versions:** MySQL 8.0.16 is the oldest that works. Older servers and TiDB are refused with a message that says so. The tests have run against 8.0.16, 8.0.19, 8.4 and 9.7. To try another server that holds the sample data, set `MYSQL_TEST_PORT`.
 - **View dependencies:** early 8.0 releases hide them from ordinary users, so there they are read from `SHOW CREATE VIEW`.
+
+### How MariaDB differs from MySQL
+
+One adapter serves both, and they share the `mysql` dialect. `flavor.ts` holds how each server is set up, and `introspect.ts` branches where the catalogs differ.
+
+- **Telling them apart:** the first query of a pool asks for the version. When the server is the other one, the report has the state `wrong_engine` and names the real one, so the form can offer to switch.
+- **Time limit:** MariaDB counts in seconds (`max_statement_time`) and applies it to every statement.
+- **Foreign key rules:** MariaDB hides `ON DELETE` and `ON UPDATE` from users who may only `SELECT`. For them the rules are read from `SHOW CREATE TABLE`, one table at a time, for at most 15 seconds. After that the remaining keys show `RESTRICT`, the default.
+- **JSON:** it's `LONGTEXT` with a `json_valid` check named after the column. Quarry shows the type as `json` and leaves out that check.
+- **Views:** the tables they read come from the text in `information_schema.views`, because there is no list of them.
+- **Not shown:** sequences, and older versions of rows in system-versioned tables. Both can be queried in the SQL Playground.
+- **SQL modes:** `ORACLE` and its relatives change how quotes work, so a session switches them off. Statements that need them won't run in Quarry.
+- **Signing in:** passwords work. The `ed25519`, `parsec`, PAM and socket methods don't.
+- **Versions:** 10.5 is the oldest that works. The tests have run against 10.5.4, 10.11, 11.8 and 12.3. To try another server, set `MARIADB_TEST_PORT`.
 
 ## Security
 
@@ -67,7 +81,7 @@ Outside the adapter, the code that differs between engines takes a `Dialect` (`s
 | Unwanted writes | Read-only transactions by default. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
 | SQL injection | Values are always parameters, and names are checked against the snapshot and quoted. The driver accepts one statement at a time |
 | Runaway queries | Time limits on every statement, row limits on results, four connections per pool, and real cancellation on the database server |
-| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL |
+| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB |
 | Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served from Quarry, not a CDN |
 
 Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `QUARRY_TRUST_PROXY`, everyone shares one sign-in rate limit, because Quarry can't tell visitors apart.

@@ -11,10 +11,16 @@ export const EMPTY_DRAFT: Draft = { tables: [], relations: [] };
 export const ACTIONS: ReferentialAction[] = ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"];
 /** InnoDB refuses SET DEFAULT, so it isn't offered there. */
 export const actionsFor = (dialect: Dialect) => (dialect === "mysql" ? ACTIONS.filter((a) => a !== "SET DEFAULT") : ACTIONS);
-export const COMMON_TYPES: Record<Dialect, string[]> = {
+const COMMON_TYPES: Record<Dialect, string[]> = {
   postgres: ["bigint", "integer", "uuid", "text", "varchar(255)", "boolean", "numeric(12,2)", "double precision", "date", "timestamptz", "jsonb", "text[]", "smallint", "bytea", "interval", "inet"],
   mysql: ["bigint unsigned", "int unsigned", "bigint", "int", "varchar(255)", "text", "tinyint(1)", "decimal(12,2)", "double", "date", "datetime", "timestamp", "json", "enum('a','b')", "char(36)", "binary(16)", "blob", "smallint"],
 };
+/** Types to suggest. MariaDB has a few of its own on top of those it shares with MySQL. */
+export function typesFor({ engine, version }: Pick<DatabaseSnapshot, "engine" | "version">): string[] {
+  const types = COMMON_TYPES[dialectOf(engine)], [major, minor] = version.split(".").map(Number);
+  if (engine !== "mariadb") return types;
+  return [...types, ...(major > 10 || minor >= 7 ? ["uuid"] : []), "inet6"];
+}
 /** What a new column starts as. MySQL can't index text without a length, so it starts with a varchar. */
 export const FIRST_TYPE: Record<Dialect, string> = { postgres: "text", mysql: "varchar(255)" };
 const newId = () => crypto.randomUUID();

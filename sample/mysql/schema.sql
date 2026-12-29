@@ -1,5 +1,6 @@
--- Tidewater Coffee for MySQL: a fictional green-coffee importer and roaster.
+-- Tidewater Coffee for MySQL and MariaDB: a fictional green-coffee importer and roaster.
 -- All people, companies and numbers here are generated.
+-- MySQL alone runs what's inside /*!80013 ... */, and MariaDB alone what's inside /*M! ... */.
 -- Two databases joined by foreign keys, because MySQL uses databases as schemas.
 SET NAMES utf8mb4;
 CREATE DATABASE IF NOT EXISTS tidewater CHARACTER SET utf8mb4;
@@ -28,9 +29,9 @@ CREATE TABLE users (
   full_name VARCHAR(120) NOT NULL,
   last_seen_at DATETIME(3) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY users_email_key (email),
-  -- An index on an expression, so searching by any capitalisation is quick.
-  KEY users_name_idx ((LOWER(full_name)))
+  -- An index on an expression, so searching by any capitalisation is quick. MariaDB has none.
+  /*!80013 KEY users_name_idx ((LOWER(full_name))), */
+  UNIQUE KEY users_email_key (email)
 );
 CREATE TABLE user_profiles (
   user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,

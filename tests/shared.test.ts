@@ -39,6 +39,10 @@ describe("splitStatements", () => {
     const sql = "\n  SELECT 1;\n\nSELECT 2 ;";
     for (const s of splitStatements(sql)) expect(sql.slice(s.start, s.end)).toBe(s.text);
   });
+  it("knows that a carriage return ends a comment too", () => {
+    expect(splitStatements("SELECT 1 --x\r; SELECT 2")).toHaveLength(2);
+    expect(classify("EXPLAIN ANALYZE --x\rDELETE FROM t").readOnly).toBe(false);
+  });
   it("drops comment-only fragments and survives unterminated quotes", () => {
     expect(splitStatements("-- just a note\n;")).toHaveLength(0);
     expect(splitStatements("SELECT 'oops")).toHaveLength(1);

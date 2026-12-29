@@ -61,6 +61,7 @@ export const CONNECTION_STATES = {
   ssl_error: { label: "SSL error", tone: "danger" },
   blocked: { label: "Blocked by network policy", tone: "warn" },
   overloaded: { label: "Too many connections", tone: "warn" },
+  wrong_engine: { label: "Different database engine", tone: "warn" },
   unsupported: { label: "Engine not supported yet", tone: "warn" },
   failed: { label: "Connection failed", tone: "danger" },
 } as const satisfies Record<string, { label: string; tone: "neutral" | "ok" | "danger" | "warn" }>;
@@ -76,6 +77,8 @@ export type ConnectionReport = {
   encrypted: boolean | null;
   /** The role can write. Used to recommend a read-only role. */
   canWrite: boolean | null;
+  /** With the state wrong_engine: what the server really is. */
+  actual?: EngineId;
 };
 
 export type ParsedUrl = {

@@ -6,6 +6,7 @@ import { AppError, ConnectionError } from "../../http/errors";
 import { classifyAddress, resolveTarget } from "../../security/network-guard";
 import type { ConnectionSecrets } from "../types";
 import { toConnectionError } from "./errors";
+import { readVersion, type Flavor } from "./flavor";
 import type { RawField } from "./values";
 
 export type RawResult = { fields: RawField[]; rows: (Buffer | null)[][]; affected: number | null };
@@ -44,27 +45,19 @@ const STOP_GRACE_MS = 3_000;
 type Driver = mysql.PoolConnection & { stream: net.Socket; reset(done: (error: Error | null) => void): void };
 
 /**
- * The scanner that decides what is read-only assumes MySQL's normal quoting. These
- * two modes change where a string ends, so a session never runs with them on.
+ * The scanner that decides what is read-only assumes normal quoting. The first group changes
+ * where a string ends, so a session never runs with it on. The second is MariaDB imitating other
+ * databases, which switches on the first group, and the third, which leaves things out of SHOW CREATE TABLE.
  */
-const QUOTING = "REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode, 'ANSI_QUOTES', ''), 'ANSI', ''), 'NO_BACKSLASH_ESCAPES', '')";
+const UNWANTED_MODES = [
+  "ANSI_QUOTES", "ANSI", "NO_BACKSLASH_ESCAPES",
+  "ORACLE", "MSSQL", "DB2", "MAXDB", "POSTGRESQL",
+  "NO_KEY_OPTIONS", "NO_TABLE_OPTIONS", "NO_FIELD_OPTIONS",
+];
+// LEFT('x', 0) is an empty string in every mode. MariaDB can be set to read '' as NULL.
+const SQL_MODE = UNWANTED_MODES.reduce((sql, mode) => `REPLACE(${sql}, '${mode}', LEFT('x', 0))`, "@@SESSION.sql_mode");
 
-/** Quarry relies on what arrived in 8.0.16. Older servers and lookalikes get a clear answer instead of odd failures. */
-function assertVersion(raw: string): string {
-  const other = /mariadb|tidb/i.exec(raw)?.[0].toLowerCase();
-  if (other) {
-    const name = other === "mariadb" ? "MariaDB" : "TiDB";
-    throw new ConnectionError("unsupported", `This server is ${name}, not MySQL. Quarry doesn't support ${name} yet.`);
-  }
-  const version = /^\d+\.\d+\.\d+/.exec(raw)?.[0] ?? raw;
-  const [major = 0, minor = 0, patch = 0] = version.split(".").map(Number);
-  if (major < 8 || (major === 8 && minor === 0 && patch < 16)) {
-    throw new ConnectionError("unsupported", `This server runs MySQL ${version}. Quarry needs MySQL 8.0.16 or newer.`);
-  }
-  return version;
-}
-
-export async function createPoolExecutor(secrets: ConnectionSecrets): Promise<MysqlExecutor> {
+export async function createPoolExecutor(secrets: ConnectionSecrets, flavor: Flavor): Promise<MysqlExecutor> {
   const address = await resolveTarget(secrets.host);
   let encrypted = secrets.sslMode !== "disable";
   const verify = secrets.sslMode === "verify-full";
@@ -222,7 +215,7 @@ export async function createPoolExecutor(secrets: ConnectionSecrets): Promise<My
             let sets = 0;
             query.on("fields", (fields?: RawField[]) => {
               // A procedure can return several results. The first one is shown.
-              if (sets++ === 0 && fields) result.fields = fields.map(({ name, columnType, flags, characterSet, columnLength }: RawField) => ({ name, columnType, flags, characterSet, columnLength }));
+              if (sets++ === 0 && fields) result.fields = fields.map(({ name, columnType, flags, characterSet, columnLength, extendedTypeName, extendedFormat }: RawField) => ({ name, columnType, flags, characterSet, columnLength, extendedTypeName, extendedFormat }));
             });
             query.on("result", (row: (Buffer | null)[] | mysql.ResultSetHeader) => {
               if (!Array.isArray(row)) { result.affected ??= row.affectedRows; return; }
@@ -239,13 +232,13 @@ export async function createPoolExecutor(secrets: ConnectionSecrets): Promise<My
       };
 
       try {
-        version ||= assertVersion(text((await simple("SELECT VERSION()"))[0][0]) ?? "");
+        version ||= readVersion(text((await simple("SELECT VERSION()"))[0][0]) ?? "", flavor);
         await simple([
           "SET NAMES utf8mb4",
-          `@@SESSION.sql_mode = ${QUOTING}`,
+          `@@SESSION.sql_mode = ${SQL_MODE}`,
           // Our own timer stops the query. This one is for when that message can't get through.
-          `@@SESSION.max_execution_time = ${Math.round(timeoutMs) + 2_000}`,
-          ...(mode === "read" ? ["@@SESSION.transaction_read_only = 1"] : []),
+          flavor.timeLimit(timeoutMs + 2_000),
+          ...(mode === "read" ? [flavor.readOnly] : []),
           ...(selectLimit ? [`@@SESSION.sql_select_limit = ${Math.round(selectLimit)}`] : []),
         ].join(", "));
         if (mode === "read") await simple("START TRANSACTION READ ONLY");

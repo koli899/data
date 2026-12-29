@@ -1,4 +1,5 @@
 import { isView, type DatabaseSnapshot, type RelationMeta, type TableMeta } from "./metadata";
+import { dialectOf } from "./sql";
 
 /** Lookup structures built once per snapshot and reused by every view. */
 export type SnapshotIndex = {
@@ -64,8 +65,10 @@ export function linkCounts(snapshot: DatabaseSnapshot, id: string) {
   };
 }
 
+const isMysql = (snapshot: DatabaseSnapshot) => dialectOf(snapshot.engine) === "mysql";
+
 /** The schema a bare table name refers to. */
-export const homeSchema = (snapshot: DatabaseSnapshot) => (snapshot.engine === "mysql" || snapshot.engine === "mariadb" ? snapshot.database : "public");
+export const homeSchema = (snapshot: DatabaseSnapshot) => (isMysql(snapshot) ? snapshot.database : "public");
 
 /** Stable colour per schema: it follows the schema, never its rank or filter. */
 export function schemaColor(order: string[], schema: string): string {
@@ -88,7 +91,7 @@ export function findIssues(snapshot: DatabaseSnapshot): Finding[] {
   const findings: Finding[] = [
     {
       id: "no-pk", severity: "warn", title: "Tables without a primary key",
-      why: snapshot.engine === "mysql" ? "Rows can't be addressed individually, and InnoDB has to invent a hidden key for each one." : "Rows can't be addressed individually, and logical replication can't update them.",
+      why: isMysql(snapshot) ? "Rows can't be addressed individually, and InnoDB has to invent a hidden key for each one." : "Rows can't be addressed individually, and logical replication can't update them.",
       items: base.filter((t) => !t.primaryKey.length).map((t) => ({ tableId: t.id, label: t.id })),
     },
     {

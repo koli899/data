@@ -2,6 +2,7 @@ import "server-only";
 import { ZodError } from "zod";
 import type { ConnectionState } from "@/shared/connection";
 import type { ApiErrorBody, ErrorCode } from "@/shared/errors";
+import type { EngineId } from "@/shared/metadata";
 
 const STATUS: Record<ErrorCode, number> = {
   unauthorized: 401, forbidden: 403, not_found: 404, invalid: 400, rate_limited: 429, conflict: 409,
@@ -16,7 +17,8 @@ export class AppError extends Error {
 }
 
 export class ConnectionError extends AppError {
-  constructor(readonly state: ConnectionState, message: string) {
+  /** `actual` names the engine that answered when it isn't the one that was asked for. */
+  constructor(readonly state: ConnectionState, message: string, readonly actual?: EngineId) {
     super("connection", message, { state });
   }
 }

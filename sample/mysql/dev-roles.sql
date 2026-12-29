@@ -11,7 +11,7 @@ INSERT INTO measurements WITH RECURSIVE s (n) AS (SELECT 1 UNION ALL SELECT n + 
 CREATE TABLE big_numbers (id BIGINT UNSIGNED PRIMARY KEY, precise DECIMAL(50,28), approx FLOAT, exact_bits BIT(12), flag BIT(1));
 INSERT INTO big_numbers VALUES (18446744073709551615, 0.1234567890123456789012345678, 0.1, b'101010101010', b'1'), (9007199254740993, -1.5, 2.5, b'1', b'0');
 CREATE TABLE devices (id BINARY(16) PRIMARY KEY, label VARCHAR(40), firmware BLOB, state TINYINT(1));
-INSERT INTO devices VALUES (UUID_TO_BIN('6ccd780c-baba-1026-9564-5b8c656024db'), 'Roaster', REPEAT(x'00FF', 2000), 1), (UUID_TO_BIN('7ccd780c-baba-1026-9564-5b8c656024db'), 'Scale', NULL, 2);
+INSERT INTO devices VALUES (x'6ccd780cbaba102695645b8c656024db', 'Roaster', REPEAT(x'00FF', 2000), 1), (x'7ccd780cbaba102695645b8c656024db', 'Scale', NULL, 2);
 
 CREATE USER quarry_reader@'%' IDENTIFIED BY 'reader-password';
 GRANT SELECT, SHOW VIEW ON tidewater.* TO quarry_reader@'%';

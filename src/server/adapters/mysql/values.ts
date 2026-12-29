@@ -2,8 +2,8 @@ import "server-only";
 import type { Cell, ResultColumn } from "@/shared/browse";
 import type { TypeFamily } from "@/shared/metadata";
 
-/** Column details as they arrive with a result. */
-export type RawField = { name: string; columnType: number; flags: number; characterSet: number; columnLength: number };
+/** Column details as they arrive with a result. MariaDB adds a name for types that travel as text: uuid, inet6, or the format json. */
+export type RawField = { name: string; columnType: number; flags: number; characterSet: number; columnLength: number; extendedTypeName?: string; extendedFormat?: string };
 
 const UNSIGNED = 32, ENUM = 256, SET = 2048, BINARY_CHARSET = 63;
 const NUMBERS: Record<number, string> = { 0: "decimal", 1: "tinyint", 2: "smallint", 3: "int", 4: "float", 5: "double", 8: "bigint", 9: "mediumint", 13: "year", 246: "decimal" };
@@ -22,6 +22,7 @@ export function typeFamily(type: string): TypeFamily {
   if (/^((var)?char|(tiny|medium|long)?text)$/.test(base)) return "text";
   if (/^((var)?binary|(tiny|medium|long)?blob)$/.test(base)) return "binary";
   if (base === "json") return "json";
+  if (base === "uuid") return "uuid";
   if (base === "enum") return "enum";
   if (base === "set" || base === "vector") return "array";
   return "other";
@@ -38,6 +39,8 @@ export function describeField(f: RawField): ResultColumn {
   if (code === JSON_TYPE) return column("json");
   if (code === GEOMETRY) return column("geometry");
   if (code === VECTOR) return column("vector");
+  if (f.extendedFormat === "json") return column("json");
+  if (f.extendedTypeName) return column(f.extendedTypeName);
   if (f.flags & ENUM) return column("enum");
   if (f.flags & SET) return column("set");
   if (code === 6) return column("null", "other");

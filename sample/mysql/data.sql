@@ -1,6 +1,6 @@
 SET NAMES utf8mb4;
--- Rows are valid by construction (tests/mysql.test.ts checks), so skip per-row key checks.
-SET SESSION foreign_key_checks = 0, cte_max_recursion_depth = 60000, rand_seed1 = 42, rand_seed2 = 4242;
+-- Rows are valid by construction (the integration tests check), so skip per-row key checks.
+SET SESSION foreign_key_checks = 0, /*!80000 cte_max_recursion_depth = 60000, */ /*M! max_recursive_iterations = 60000, */ rand_seed1 = 42, rand_seed2 = 4242;
 USE tidewater;
 CREATE TABLE seq (n INT PRIMARY KEY);
 INSERT INTO seq WITH RECURSIVE s (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 50000) SELECT n FROM s;

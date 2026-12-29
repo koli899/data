@@ -18,7 +18,7 @@ import { box, End, relationPath } from "@/features/diagram/edges";
 import { useMedia } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { homeSchema, indexSnapshot, schemaColor } from "@/shared/derive";
-import { addReference, checkDraft, connect, draftSql, EMPTY_DRAFT, importedRelations, importTable, newTable, type Draft, type DraftRelation, type DraftTable } from "@/shared/design";
+import { addReference, checkDraft, connect, draftSql, EMPTY_DRAFT, importedRelations, importTable, newTable, typesFor, type Draft, type DraftRelation, type DraftTable } from "@/shared/design";
 import { plural, shortType } from "@/shared/format";
 import { isView, type DatabaseSnapshot } from "@/shared/metadata";
 import { dialectOf } from "@/shared/sql";
@@ -205,7 +205,7 @@ function Designer({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; conn
             {(table || relation) && (
               <motion.aside key={selection!.id} aria-label={table ? "Edit table" : "Edit relationship"} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
                 className="absolute z-20 flex flex-col overflow-hidden bg-raised shadow-pop max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[62%] max-md:rounded-t-xl md:bottom-3 md:right-3 md:top-3 md:w-[372px] md:rounded-xl">
-                {table && <TableEditor table={table} draft={draft} dialect={dialectOf(snapshot.engine)} schemas={snapshot.schemas.map((s) => s.name)} problems={problems.filter((p) => p.tableId === table.id)} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} onSelectRelation={(id) => setSelection({ type: "relation", id })}
+                {table && <TableEditor table={table} draft={draft} dialect={dialectOf(snapshot.engine)} types={typesFor(snapshot)} schemas={snapshot.schemas.map((s) => s.name)} problems={problems.filter((p) => p.tableId === table.id)} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} onSelectRelation={(id) => setSelection({ type: "relation", id })}
                   onReference={(target) => change((d) => addReference(d, table.id, target))} />}
                 {relation && <RelationEditor relation={relation} draft={draft} dialect={dialectOf(snapshot.engine)} change={change} onClose={() => setSelection(null)} onRemove={removeSelected} />}
               </motion.aside>

@@ -18,7 +18,7 @@ export function toConnectionError(error: unknown): AppError {
     case 1129: return new ConnectionError("auth_failed", "The server has blocked this address after too many failed attempts. An administrator can clear it with FLUSH HOSTS.");
     case 1130: return new ConnectionError("auth_failed", "The server doesn't accept connections from this address. Check which hosts the user may connect from.");
     case 1820: case 1862: return new ConnectionError("auth_failed", "This user's password has expired. Set a new one on the server first.");
-    case 3118: return new ConnectionError("auth_failed", "This account is locked on the server.");
+    case 3118: case 4151: return new ConnectionError("auth_failed", "This account is locked on the server.");
     case 3159: return new ConnectionError("ssl_error", "The server only accepts encrypted connections. Set SSL to Require.");
     case 1053: case 1927: return new ConnectionError("lost", "The connection dropped. Reconnect to continue.");
   }
@@ -38,11 +38,11 @@ export function toConnectionError(error: unknown): AppError {
   if (code === "PROTOCOL_CONNECTION_LOST" || code === "ECONNRESET" || code === "EPIPE" || /closed state|Connection lost/i.test(message)) {
     return new ConnectionError("lost", "The connection dropped. Reconnect to continue.");
   }
-  return new ConnectionError("failed", "The server refused the connection for an unrecognised reason. Check that this is a MySQL server.");
+  return new ConnectionError("failed", "The server refused the connection for an unrecognised reason. Check that this is a MySQL or MariaDB server.");
 }
 
 /** Errors about the connection rather than about the statement. */
-const CONNECTION_ERRORS = new Set([1040, 1044, 1045, 1049, 1053, 1129, 1130, 1203, 1226, 1698, 1820, 1862, 1927, 3118, 3159]);
+const CONNECTION_ERRORS = new Set([1040, 1044, 1045, 1049, 1053, 1129, 1130, 1203, 1226, 1698, 1820, 1862, 1927, 3118, 3159, 4151]);
 
 /** MySQL names no position, but quotes the text it stopped at and counts lines. That is enough to find it. */
 function locate(message: string, sql: string): number | null {
@@ -74,6 +74,8 @@ function readable(message: string): string {
   const denied = /^(.+?) command denied to user .+? for (\w+) (.+)$/.exec(message);
   if (denied) return `Permission denied: this user can't ${denied[1]} on ${denied[2]} ${denied[3]}.`;
   if (/^Access denied/.test(message)) return "Permission denied: this user doesn't have the privilege for this statement.";
+  const check = /^CONSTRAINT `(?:.+\.)?(.+?)` failed for /.exec(message);
+  if (check) return `Check constraint '${check[1]}' is violated.`;
   return message.replace(/^./, (c) => c.toUpperCase());
 }
 
@@ -84,7 +86,7 @@ export function toQueryError(error: unknown, sql = ""): AppError {
   // Neither the server nor the driver said this, so it's a fault of ours. Don't blame the connection for it.
   if (!e.errno && !e.code && !e.fatal) throw error;
   if (!e.errno || !e.sqlState || e.fatal || CONNECTION_ERRORS.has(e.errno)) return toConnectionError(error);
-  if (e.errno === 3024 || e.errno === 1317) return new AppError("timeout", "The query ran past its time limit and was stopped.");
+  if (e.errno === 3024 || e.errno === 1969 || e.errno === 1317) return new AppError("timeout", "The query ran past its time limit and was stopped.");
   if (e.errno === 1792) return new AppError("write_blocked", "This statement changes data, and the connection is read-only.");
   const message = e.message ?? "The query failed.";
   const position = sql ? locate(message, sql) : null;

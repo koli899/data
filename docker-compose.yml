@@ -4,6 +4,7 @@
 #   docker compose up -d postgres   (just one)
 #   postgresql://quarry_reader:reader-password@localhost:55432/tidewater
 #   mysql://quarry_reader:reader-password@localhost:53306/tidewater
+#   mariadb://quarry_reader:reader-password@localhost:53307/tidewater
 name: quarry-dev
 services:
   postgres:
@@ -43,6 +44,26 @@ services:
     healthcheck:
       # The first start seeds the data without a TCP listener, so an answer here means it's ready.
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+
+  mariadb:
+    image: mariadb:11.8
+    command: ["--innodb-buffer-pool-size=64M", "--innodb-log-file-size=16M", "--innodb-flush-log-at-trx-commit=2", "--performance-schema=OFF", "--max-connections=40"]
+    ports: ["127.0.0.1:53307:3306"]
+    environment:
+      MARIADB_ROOT_PASSWORD: root-password
+      MARIADB_DATABASE: tidewater
+    volumes:
+      # The same sample as MySQL, and then what only MariaDB has.
+      - ./sample/mysql/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro
+      - ./sample/mysql/data.sql:/docker-entrypoint-initdb.d/2-data.sql:ro
+      - ./sample/mysql/dev-roles.sql:/docker-entrypoint-initdb.d/3-roles.sql:ro
+      - ./sample/mariadb/extras.sql:/docker-entrypoint-initdb.d/4-extras.sql:ro
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 2s
       timeout: 3s
       retries: 90

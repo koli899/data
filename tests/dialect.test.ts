@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { complete, tablesInScope } from "@/features/sql/completion";
 import { readableView } from "@/server/adapters/mysql";
 import { parseConnectionUrl } from "@/shared/connection";
-import { checkDraft, draftSql, newColumn, newTable, type Draft } from "@/shared/design";
+import { checkDraft, draftSql, newColumn, newTable, typesFor, type Draft } from "@/shared/design";
 import type { ColumnMeta, DatabaseSnapshot, TableMeta } from "@/shared/metadata";
 import { classify, quoteIdent, quoteText, redactSecrets, splitStatements, stripComments } from "@/shared/sql";
 
@@ -43,13 +43,30 @@ describe("reading MySQL scripts", () => {
     expect(kind("/*!40000 DROP TABLE t */").destructive).toBe(true);
   });
 
+  it("reads MariaDB's own statements", () => {
+    for (const sql of ["ANALYZE SELECT * FROM t", "analyze format=json select 1", "ANALYZE (SELECT 1)", "ANALYZE WITH a AS (SELECT 1) SELECT * FROM a", "SELECT * FROM t FOR SYSTEM_TIME ALL"]) expect(kind(sql).readOnly, sql).toBe(true);
+    // ANALYZE TABLE commits, which would end the read-only transaction.
+    for (const sql of ["ANALYZE TABLE t", "ANALYZE LOCAL TABLE t", "ANALYZE UPDATE t SET a = 1", "ANALYZE FORMAT=JSON DELETE FROM t", "ANALYZE WITH a AS (SELECT 1) DELETE FROM t", "ANALYZE SELECT 1 INTO @a", "BEGIN NOT ATOMIC DELETE FROM t; END", "EXECUTE IMMEDIATE 'DELETE FROM t'", "SET STATEMENT max_statement_time = 1 FOR DELETE FROM t", "SELECT 1 /*M!100500 INTO @a */"]) expect(kind(sql).readOnly, sql).toBe(false);
+    const block = "BEGIN NOT ATOMIC\n  IF 1 = 1 THEN DELETE FROM t; END IF;\nEND";
+    expect(split(`${block};\nSELECT 1`)).toEqual([block, "SELECT 1"]);
+    expect(["offset", "returning", "current_role", "value"].map((n) => quoteIdent(n, "mysql"))).toEqual(["`offset`", "`returning`", "`current_role`", "value"]);
+  });
+
+  it("isn't fooled about where a comment starts", () => {
+    // To the server these characters are part of a name, so what follows them runs.
+    for (const gap of ["\u00a0", "\u2003", "\u3000", "\ufeff", "\u2028"]) expect(kind(`SELECT 1 --${gap} INTO @x FROM t`).readOnly, JSON.stringify(gap)).toBe(false);
+    // And these do start a comment, so the quote behind them doesn't open a string.
+    for (const gap of [" ", "\t", "\u0001", "\u007f", "\r"]) expect(kind(`SELECT 1 --${gap}'\n INTO @x -- '`).readOnly, JSON.stringify(gap)).toBe(false);
+    expect(kind("SELECT 1 -- INTO @x").readOnly).toBe(true);
+  });
+
   it("quotes names and text", () => {
     expect(["orders", "Order_Items", "order", "RANK", "2fa", "a b", "we`ird"].map((n) => quoteIdent(n, "mysql"))).toEqual(["orders", "Order_Items", "`order`", "`RANK`", "`2fa`", "`a b`", "`we``ird`"]);
     expect(quoteText("it's \\ here", "mysql")).toBe("'it''s \\\\ here'");
   });
 
   it("hides passwords", () => {
-    for (const sql of ["CREATE USER a IDENTIFIED BY 'hunter2'", "ALTER USER a IDENTIFIED WITH caching_sha2_password BY \"hunter2\"", "SET PASSWORD FOR 'a'@'%' = 'hunter2'", "CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD='hunter2'", "ALTER USER a IDENTIFIED BY 'x' REPLACE 'hunter2'", "CREATE USER a IDENTIFIED BY 'hun\\'ter2 hunter2'"]) {
+    for (const sql of ["CREATE USER a IDENTIFIED BY 'hunter2'", "ALTER USER a IDENTIFIED WITH caching_sha2_password BY \"hunter2\"", "SET PASSWORD FOR 'a'@'%' = 'hunter2'", "CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD='hunter2'", "ALTER USER a IDENTIFIED BY 'x' REPLACE 'hunter2'", "CREATE USER a IDENTIFIED BY 'hun\\'ter2 hunter2'", "CREATE USER a IDENTIFIED VIA ed25519 USING PASSWORD('hunter2')", "SET PASSWORD FOR a = PASSWORD(\"hunter2\")", "ALTER USER a IDENTIFIED VIA unix_socket OR mysql_native_password USING 'hunter2'", "CREATE SERVER s FOREIGN DATA WRAPPER mysql OPTIONS (PASSWORD 'hunter2')"]) {
       expect(redactSecrets(sql), sql).not.toContain("hunter2");
       expect(redactSecrets(sql)).toContain("'***'");
     }
@@ -106,6 +123,13 @@ describe("designing for MySQL", () => {
     expect(draftSql({ tables: [fresh], relations: [] }, shop)).toMatch(/^CREATE DATABASE `brand new`;/);
     t.columns.push(newColumn({ name: "bad", type: "enum('a'); DROP TABLE x" }));
     expect(checkDraft({ tables: [t], relations: [] }, shop).map((p) => p.text)).toContain("new_table.bad needs a valid type.");
+  });
+});
+
+describe("designing for MariaDB", () => {
+  it("suggests only types this version has", () => {
+    const extra = (engine: "mysql" | "mariadb", version: string) => typesFor({ engine, version }).filter((t) => t === "uuid" || t === "inet6");
+    expect([extra("mysql", "9.7.4"), extra("mariadb", "10.6.20"), extra("mariadb", "10.11.2"), extra("mariadb", "12.3.4")]).toEqual([[], ["inet6"], ["uuid", "inet6"], ["uuid", "inet6"]]);
   });
 });
 
