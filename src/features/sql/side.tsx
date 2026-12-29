@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useTerms } from "@/components/db/terms";
 import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/controls";
 import { ErrorState, Skeleton } from "@/components/ui/feedback";
@@ -53,6 +54,7 @@ function Saved({ connectionId, onOpen }: { connectionId: string; onOpen: (query:
 }
 
 function Recent({ connectionId, onOpen }: { connectionId: string; onOpen: (query: { sql: string }) => void }) {
+  const words = useTerms();
   const list = useQuery({ queryKey: ["history", { connection: connectionId, limit: 40 }], queryFn: () => api<HistoryEntry[]>(`/history?connection=${connectionId}&limit=40`) });
   if (list.isPending) return <Loading />;
   if (list.isError) return <ErrorState title="History didn't load" onRetry={() => void list.refetch()}>{errorMessage(list.error)}</ErrorState>;
@@ -65,7 +67,7 @@ function Recent({ connectionId, onOpen }: { connectionId: string; onOpen: (query
             <Snippet sql={h.sql} />
             <span className="tnum mt-1 flex items-center gap-2 text-xs text-ink-3">
               <span className={cn("size-1.5 rounded-full", h.status === "ok" ? "bg-ok" : h.status === "error" ? "bg-danger" : "bg-ink-3")} aria-hidden />
-              {h.status === "ok" ? `${plural(h.rowCount ?? 0, "row")}, ${formatDuration(h.durationMs)}` : h.status === "error" ? "Failed" : "Cancelled"}<span className="ml-auto">{formatRelative(h.createdAt)}</span>
+              {h.status === "ok" ? `${plural(h.rowCount ?? 0, words.row, words.rows)}, ${formatDuration(h.durationMs)}` : h.status === "error" ? "Failed" : "Cancelled"}<span className="ml-auto">{formatRelative(h.createdAt)}</span>
             </span>
           </button>
         </li>

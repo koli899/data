@@ -2,16 +2,19 @@ import { homeSchema, indexSnapshot } from "@/shared/derive";
 import { formatCompact, typeName } from "@/shared/format";
 import { isView, type DatabaseSnapshot, type TableMeta } from "@/shared/metadata";
 import { dialectOf, qualified, quoteIdent, splitStatements, type Dialect } from "@/shared/sql";
+import { completeShell } from "./completion-mongo";
 
-export type Suggestion = { label: string; insert: string; kind: "table" | "column" | "schema" | "keyword" | "function" | "join"; detail: string; rank: number };
+export type Suggestion = { label: string; insert: string; kind: "table" | "column" | "schema" | "keyword" | "function" | "join" | "operator"; detail: string; rank: number };
 
 const phrases = (list: string) => list.split("|").flatMap((part) => (/^(LEFT|INNER|CROSS|FULL|GROUP|ORDER|UNION|IS|NULLS|PARTITION|INSERT|DELETE|CREATE|ALTER|SHOW|ON DUPLICATE|ON CONFLICT|EXPLAIN) /.test(part) ? [part] : part.split(" ")));
-const KEYWORDS: Record<Dialect, string[]> = {
+/** MongoDB has no SQL. Its suggestions are worked out in completion-mongo. */
+type SqlDialect = Exclude<Dialect, "mongo">;
+const KEYWORDS: Record<SqlDialect, string[]> = {
   postgres: phrases("SELECT FROM WHERE JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|FULL JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE ILIKE EXISTS ASC DESC|NULLS LAST|OVER|PARTITION BY|VALUES|INSERT INTO|UPDATE SET|DELETE FROM|RETURNING EXPLAIN|CREATE TABLE|CREATE INDEX|ALTER TABLE|LATERAL FILTER"),
   mysql: phrases("SELECT FROM WHERE|JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE REGEXP EXISTS ASC DESC OVER|PARTITION BY|VALUES|INSERT INTO|ON DUPLICATE KEY UPDATE|UPDATE SET|DELETE FROM|REPLACE INTERVAL EXPLAIN DESCRIBE|SHOW TABLES|SHOW CREATE TABLE|CREATE TABLE|CREATE INDEX|ALTER TABLE"),
   sqlite: phrases("SELECT FROM WHERE JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|FULL JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE GLOB EXISTS ASC DESC|NULLS LAST|FILTER OVER|PARTITION BY|VALUES|INSERT INTO|ON CONFLICT DO UPDATE|UPDATE SET|DELETE FROM|RETURNING|EXPLAIN QUERY PLAN|PRAGMA|CREATE TABLE|CREATE INDEX|ALTER TABLE"),
 };
-const FUNCTIONS: Record<Dialect, string[]> = {
+const FUNCTIONS: Record<SqlDialect, string[]> = {
   postgres: "count sum avg min max coalesce nullif now date_trunc extract age to_char round floor ceil abs lower upper length substring trim concat string_agg array_agg jsonb_agg jsonb_build_object row_number rank dense_rank lag lead first_value percentile_cont generate_series greatest least cast".split(" "),
   mysql: "COUNT SUM AVG MIN MAX COALESCE IFNULL NULLIF IF NOW CURDATE DATE DATE_FORMAT DATE_ADD DATE_SUB DATEDIFF TIMESTAMPDIFF YEAR MONTH DAY HOUR EXTRACT UNIX_TIMESTAMP ROUND FLOOR CEIL ABS LOWER UPPER CHAR_LENGTH SUBSTRING TRIM CONCAT CONCAT_WS GROUP_CONCAT REPLACE JSON_EXTRACT JSON_OBJECT JSON_ARRAYAGG JSON_UNQUOTE ROW_NUMBER RANK DENSE_RANK LAG LEAD FIRST_VALUE GREATEST LEAST CAST".split(" "),
   sqlite: "count sum avg min max total median group_concat coalesce ifnull nullif iif date time datetime julianday strftime unixepoch round floor ceil abs lower upper length substr trim replace instr printf typeof json_extract json_object json_group_array json_each row_number rank dense_rank lag lead first_value cast".split(" "),
@@ -67,6 +70,7 @@ const tableItem = (t: TableMeta, snapshot: DatabaseSnapshot, rank: number, bare 
 /** Suggestions for the cursor: what fits here first, everything else after. */
 export function complete(snapshot: DatabaseSnapshot, sql: string, offset: number): Suggestion[] {
   const dialect = dialectOf(snapshot.engine);
+  if (dialect === "mongo") return completeShell(snapshot, sql, offset).items;
   const statement = splitStatements(sql, dialect).find((s) => offset >= s.start && offset <= s.end + 1);
   const text = statement?.text ?? "";
   const before = sql.slice(statement ? Math.min(statement.start, offset) : 0, offset);

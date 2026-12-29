@@ -1,4 +1,5 @@
 import { Cable, ChartColumn, Compass, History, LayoutDashboard, PencilRuler, Settings, SquareTerminal, Table2, Waypoints, type LucideIcon } from "lucide-react";
+import { capital, type Terms } from "@/shared/terms";
 
 export type NavItem = { id: string; label: string; short?: string; icon: LucideIcon; href: (connectionId?: string) => string; needsConnection: boolean };
 
@@ -24,6 +25,13 @@ export const NAV: NavItem[][] = [
 export const SETTINGS: NavItem = { id: "settings", label: "Settings", icon: Settings, href: () => "/settings", needsConnection: false };
 export const ALL_NAV = [...NAV.flat(), SETTINGS];
 export const PHONE_TABS = ["overview", "explorer", "relationships", "sql"].map((id) => ALL_NAV.find((n) => n.id === id)!);
+
+/** What a page is called for the database that's open. MongoDB has collections, and no SQL. */
+export function navLabel(item: NavItem, words: Terms, short = false): string {
+  if (item.id === "tables") return capital(words.tables);
+  if (item.id === "sql" && words.query !== "SQL") return short ? "Queries" : "Playground";
+  return (short && item.short) || item.label;
+}
 
 export const isActive = (item: NavItem, pathname: string) =>
   item.needsConnection ? new RegExp(`^/db/[^/]+/${item.id}(/|$)`).test(pathname) : pathname.startsWith(`/${item.id}`);

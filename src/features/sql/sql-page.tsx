@@ -18,8 +18,10 @@ import { useMedia, useUrlState } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { ConnectionDto } from "@/shared/connection";
 import type { DatabaseSnapshot } from "@/shared/metadata";
+import { explainShell } from "@/shared/mongo/classify";
 import { ROW_LIMITS, type SavedQuery } from "@/shared/query";
 import { classify, dialectOf, splitStatements } from "@/shared/sql";
+import { termsFor } from "@/shared/terms";
 import { EMPTY_SPACE, useRuns, useSql, type SqlTab } from "@/stores/sql";
 import { SqlEditor, type EditorHandle } from "./editor";
 import { Results } from "./results";
@@ -51,7 +53,7 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
   const editor = useRef<EditorHandle | null>(null);
   const tab = tabs.find((t) => t.id === active);
   const run = useRuns((s) => (tab ? s.runs[tab.id] : undefined));
-  const dialect = dialectOf(connection.engine);
+  const dialect = dialectOf(connection.engine), words = termsFor(connection.engine);
   const { run: execute, runAll, cancel } = useRunner(id, dialect);
   const statements = useMemo(() => splitStatements(tab?.sql ?? "", dialect), [tab?.sql, dialect]);
 
@@ -75,7 +77,7 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
     const target = editor.current?.statement();
     if (!tab || !target?.text.trim()) return toast("Write a query first");
     const prefix = dialect === "sqlite" ? "EXPLAIN QUERY PLAN " : "EXPLAIN ";
-    const next = explain ? { text: prefix + target.text, start: target.start - prefix.length } : target;
+    const next = !explain ? target : dialect === "mongo" ? { text: explainShell(target.text), start: target.start } : { text: prefix + target.text, start: target.start - prefix.length };
     const kind = classify(next.text, dialect);
     if (!kind.readOnly && writes) return setAsking([next]);
     void execute(tab, next);
@@ -98,7 +100,7 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
 
   return (
     <div className="flex h-full">
-      <h1 className="sr-only">SQL Playground</h1>
+      <h1 className="sr-only">{dialect === "mongo" ? "Playground" : "SQL Playground"}</h1>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-10 shrink-0 items-stretch border-b border-line bg-canvas pointer-coarse:h-12">
           <div role="tablist" aria-label="Open queries" className="scrollbar-none flex min-w-0 overflow-x-auto">
@@ -123,7 +125,7 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
                 <Tooltip label={writes ? "Statements that change data ask for confirmation first" : connection.isSample ? "The sample database can't be changed" : "Writes are off for this connection"}>
                   <span tabIndex={0} className="flex items-center gap-1.5 whitespace-nowrap rounded-sm text-xs text-ink-2 max-md:hidden">{writes ? <><Pencil className="size-3.5 text-warn" /> Writes ask first</> : <><Lock className="size-3.5 text-ok" /> Read-only</>}</span>
                 </Tooltip>
-                <Select size="sm" className="ml-2 w-28 max-sm:hidden" aria-label="Row limit" value={String(limit)} onValueChange={(v) => set({ limit: Number(v) })} options={ROW_LIMITS.map((n) => ({ value: String(n), label: `${n} rows` }))} />
+                <Select size="sm" className={cn("ml-2 max-sm:hidden", dialect === "mongo" ? "w-36" : "w-28")} aria-label={`Most ${words.rows} to show`} value={String(limit)} onValueChange={(v) => set({ limit: Number(v) })} options={ROW_LIMITS.map((n) => ({ value: String(n), label: `${n} ${words.rows}` }))} />
                 <Select size="sm" className="w-28 max-lg:hidden" aria-label="Time limit" value={String(timeoutMs / 1000)} onValueChange={(v) => set({ timeoutMs: Number(v) * 1000 })} options={TIMEOUTS.map((n) => ({ value: String(n), label: `${n} s limit` }))} />
               </div>
               <div className="min-h-0 flex-1"><SqlEditor tabId={tab.id} value={tab.sql} onChange={(sql) => edit(id, tab.id, { sql })} snapshot={snapshot} failure={run?.status === "failed" ? run.failure : null} onRun={() => start()} onSave={() => setSaving(true)} handleRef={editor} /></div>
@@ -140,7 +142,7 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
       {tab && <SaveDialog key={tab.id + saving} open={saving} onOpenChange={setSaving} connectionId={id} tab={tab} onSaved={(q) => { edit(id, tab.id, { name: q.name }); setSideTab("saved"); }} />}
       <Confirm open={asking !== null} onOpenChange={() => setAsking(null)} danger={danger} title={danger ? (many ? "Run this destructive script?" : "Run this destructive statement?") : many ? "This script changes the database" : "This statement changes the database"} confirmLabel={danger ? "Run anyway" : many ? `Run ${asking?.length} statements` : "Run statement"}
         onConfirm={() => { if (tab && asking) void (many ? runAll(tab, asking, true) : execute(tab, asking[0], true)); setAsking(null); }}
-        description={asking && <><p>{danger ? "It can remove data, or rewrite every row of a table. There is no undo." : <>It will run on <b className="font-medium text-ink">{connection.name}</b> and be committed right away.</>}{many && " Statements run one at a time and stop at the first error."}</p><SqlCode sql={asking.map((s) => s.text).join(";\n\n")} className="mt-3 max-h-48 rounded-md bg-sunken p-3" /></>} />
+        description={asking && <><p>{danger ? `It can remove data, or rewrite every ${words.row} of a ${words.table}. There is no undo.` : <>It will run on <b className="font-medium text-ink">{connection.name}</b> and {dialect === "mongo" ? "take effect" : "be committed"} right away.</>}{many && " Statements run one at a time and stop at the first error."}</p><SqlCode sql={asking.map((s) => s.text).join(";\n\n")} className="mt-3 max-h-48 rounded-md bg-sunken p-3" /></>} />
     </div>
   );
 }

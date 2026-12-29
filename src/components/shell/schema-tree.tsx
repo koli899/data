@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { KindGlyph } from "@/components/db/glyphs";
+import { useTerms } from "@/components/db/terms";
 import { Skeleton } from "@/components/ui/feedback";
 import { tableHref } from "@/lib/hooks";
 import { useSnapshot } from "@/lib/queries";
@@ -12,12 +13,17 @@ import { cn } from "@/lib/utils";
 import { indexSnapshot, schemaColor } from "@/shared/derive";
 import { formatCompact } from "@/shared/format";
 import type { TableMeta } from "@/shared/metadata";
+import { capital, type Terms } from "@/shared/terms";
 
 type Node = { type: "schema"; name: string; count: number; open: boolean } | { type: "table"; table: TableMeta };
+
+/** MongoDB has nothing between a database and its collections. */
+export const treeLabel = (words: Terms) => (words.schema === "schema" ? "Schemas" : capital(words.tables));
 
 /** Schemas and their tables. Virtualised: thousands of tables scroll as fast as ten. */
 export function SchemaTree({ connectionId, onNavigate, className, rowHeight = 28 }: { connectionId: string; onNavigate?: () => void; className?: string; rowHeight?: number }) {
   const { data: snapshot, isPending, isError } = useSnapshot(connectionId);
+  const words = useTerms();
   const selected = useSearchParams().get("t");
   const [filter, setFilter] = useState("");
   const query = useDeferredValue(filter.trim().toLowerCase());
@@ -48,8 +54,8 @@ export function SchemaTree({ connectionId, onNavigate, className, rowHeight = 28
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && setFilter("")}
-          placeholder="Filter tables"
-          aria-label="Filter tables"
+          placeholder={`Filter ${words.tables}`}
+          aria-label={`Filter ${words.tables}`}
           className="h-7 w-full rounded-md bg-hover pl-7 pr-7 text-xs outline-none placeholder:text-ink-3 focus:bg-raised focus:ring-1 focus:ring-line-strong pointer-coarse:h-10"
         />
         {filter && (
@@ -60,9 +66,9 @@ export function SchemaTree({ connectionId, onNavigate, className, rowHeight = 28
       </div>
       {isPending && <div className="space-y-2 px-3 py-2">{["w-3/4", "w-1/2", "w-4/5", "w-3/5", "w-2/5", "w-2/3"].map((w) => <Skeleton key={w} className={cn("h-3.5", w)} />)}</div>}
       {isError && <p className="px-3 py-2 text-xs text-ink-3">The schema couldn&apos;t be loaded.</p>}
-      {snapshot && !nodes.length && <p className="px-3 py-2 text-xs text-ink-3">{query ? `No table matches “${filter}”.` : "This database has no tables."}</p>}
+      {snapshot && !nodes.length && <p className="px-3 py-2 text-xs text-ink-3">{query ? `No ${words.table} matches “${filter}”.` : `This database has no ${words.tables}.`}</p>}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3">
-        <nav aria-label="Schemas and tables" className="relative" style={{ height: virtual.getTotalSize() }}>
+        <nav aria-label={treeLabel(words)} className="relative" style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map((item) => {
             const node = nodes[item.index];
             const style = { height: rowHeight, transform: `translateY(${item.start}px)` };

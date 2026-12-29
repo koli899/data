@@ -1,8 +1,9 @@
 import type { EngineId } from "./metadata";
+import { classifyShell, splitShell } from "./mongo/classify";
 
-/** The SQL a database speaks. MariaDB shares MySQL's. */
-export type Dialect = "postgres" | "mysql" | "sqlite";
-export const dialectOf = (engine: EngineId): Dialect => (engine === "mysql" || engine === "mariadb" ? "mysql" : engine === "sqlite" ? "sqlite" : "postgres");
+/** The language a database speaks. MariaDB shares MySQL's SQL, and MongoDB has no SQL: its statements are those of its shell. */
+export type Dialect = "postgres" | "mysql" | "sqlite" | "mongo";
+export const dialectOf = (engine: EngineId): Dialect => (engine === "mysql" || engine === "mariadb" ? "mysql" : engine === "sqlite" ? "sqlite" : engine === "mongodb" ? "mongo" : "postgres");
 
 /**
  * A small SQL scanner. It only needs to know where statements, strings and
@@ -122,6 +123,7 @@ const DELIMITER = /[ \t]*delimiter[ \t]+(\S+)[^\n]*(?:\n|$)/iy;
 const WORD = /[a-z_][\w$]*/iy;
 
 export function splitStatements(sql: string, dialect: Dialect = "postgres"): Statement[] {
+  if (dialect === "mongo") return splitShell(sql);
   const out: Statement[] = [];
   let start = 0;
   let delimiter = ";";
@@ -257,6 +259,7 @@ function classifySqlite(sql: string): StatementKind {
 export function classify(sql: string, dialect: Dialect = "postgres"): StatementKind {
   if (dialect === "mysql") return classifyMysql(sql);
   if (dialect === "sqlite") return classifySqlite(sql);
+  if (dialect === "mongo") return classifyShell(sql);
   const body = skeleton(sql, dialect).trim().replace(/^\(+\s*/, "");
   const verb = (/^[a-z]+/i.exec(body)?.[0] ?? "").toLowerCase();
   let readOnly = READ_VERBS.has(verb);
@@ -266,6 +269,10 @@ export function classify(sql: string, dialect: Dialect = "postgres"): StatementK
   if (verb === "explain" && /\banalyze\b/i.test(body) && WRITE_WORDS.test(body)) readOnly = false;
   return { verb, readOnly, cursorable: readOnly && verb !== "show" && verb !== "explain", destructive: destroys(body) };
 }
+
+/** Whether the tables, columns or indexes may be different after this. In MongoDB the first document makes the collection. */
+export const changesSchema = (verb: string, dialect: Dialect) =>
+  dialect === "mongo" ? /^(create|drop|rename|collMod|hide|unhide|insert|bulk|aggregate \$)/.test(verb) : /^(create|alter|drop|comment|truncate|rename)$/.test(verb);
 
 export function lineAndColumn(text: string, position: number) {
   const before = text.slice(0, Math.max(0, position));
@@ -290,6 +297,8 @@ const SQLITE_RESERVED = new Set(
 
 /** Quotes only when needed so generated SQL stays readable. Always safe. */
 export function quoteIdent(name: string, dialect: Dialect = "postgres"): string {
+  // In a path or a statement of the shell, a name is only itself.
+  if (dialect === "mongo") return name;
   // MySQL keeps the case of a bare name, so capitals need no quotes there.
   if (dialect === "mysql") return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !MYSQL_RESERVED.has(name.toLowerCase()) ? name : `\`${name.replaceAll("`", "``")}\``;
   if (dialect === "sqlite" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !SQLITE_RESERVED.has(name.toLowerCase())) return name;
@@ -301,7 +310,7 @@ export const SQLITE_SCHEMA = "main";
 
 /** SQLite's only schema goes without saying, and some statements refuse to read it. */
 export const qualified = (schema: string, name: string, dialect: Dialect = "postgres") =>
-  dialect === "sqlite" && schema === SQLITE_SCHEMA ? quoteIdent(name, dialect) : `${quoteIdent(schema, dialect)}.${quoteIdent(name, dialect)}`;
+  (dialect === "sqlite" && schema === SQLITE_SCHEMA) || dialect === "mongo" ? quoteIdent(name, dialect) : `${quoteIdent(schema, dialect)}.${quoteIdent(name, dialect)}`;
 
 /** A string literal. MySQL reads a backslash as an escape. */
 export const quoteText = (value: string, dialect: Dialect = "postgres") =>
@@ -312,6 +321,8 @@ export const redactSecrets = (sql: string) =>
   sql
     .replace(/(\bpassword\s+)(?:e)?'(?:[^']|'')*'/gi, "$1'***'")
     .replace(/(\bpassword\s*=\s*)[^\s'"&;,)]+/gi, "$1***")
+    // MongoDB: { password: "..." }
+    .replace(/((?:["']?)\b(?:password|passwd|pwd|passphrase)["']?\s*:\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/gi, '$1"***"')
     // MariaDB: IDENTIFIED VIA ed25519 USING PASSWORD('...'), SET PASSWORD = PASSWORD('...')
     .replace(/(\bpassword\s*\(\s*|\bidentified\s+via\s[^;']*?\busing\s+)(?:'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*")/gi, "$1'***'")
     // MySQL: CREATE USER ... IDENTIFIED BY '...', SET PASSWORD = '...', SOURCE_PASSWORD = '...'

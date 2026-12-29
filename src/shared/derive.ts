@@ -66,12 +66,13 @@ export function linkCounts(snapshot: DatabaseSnapshot, id: string) {
 }
 
 /** The schema a bare table name refers to. */
-export const homeSchema = (snapshot: DatabaseSnapshot) => ({ postgres: "public", mysql: snapshot.database, sqlite: SQLITE_SCHEMA })[dialectOf(snapshot.engine)];
+export const homeSchema = (snapshot: DatabaseSnapshot) => ({ postgres: "public", mysql: snapshot.database, sqlite: SQLITE_SCHEMA, mongo: snapshot.database })[dialectOf(snapshot.engine)];
 
 const NO_KEY: Record<Dialect, string> = {
   postgres: "Rows can't be addressed individually, and logical replication can't update them.",
   mysql: "Rows can't be addressed individually, and InnoDB has to invent a hidden key for each one.",
   sqlite: "Rows only have a hidden number, which can change when the file is compacted.",
+  mongo: "Documents can't be addressed individually.",
 };
 
 /** Stable colour per schema: it follows the schema, never its rank or filter. */
@@ -92,15 +93,16 @@ export type Finding = {
 export function findIssues(snapshot: DatabaseSnapshot): Finding[] {
   const index = indexSnapshot(snapshot);
   const base = snapshot.tables.filter((t) => !isView(t.kind) && t.kind !== "foreign" && t.kind !== "virtual");
+  const mongo = snapshot.engine === "mongodb";
   const findings: Finding[] = [
     {
       id: "no-pk", severity: "warn", title: "Tables without a primary key",
       why: NO_KEY[dialectOf(snapshot.engine)],
-      items: base.filter((t) => !t.primaryKey.length).map((t) => ({ tableId: t.id, label: t.id })),
+      items: base.filter((t) => !t.primaryKey.length && t.kind !== "timeseries").map((t) => ({ tableId: t.id, label: t.id })),
     },
     {
-      id: "unindexed-fk", severity: "warn", title: "Foreign keys without an index",
-      why: "Deleting or updating a parent row scans the whole child table.",
+      id: "unindexed-fk", severity: "warn", title: mongo ? "References without an index" : "Foreign keys without an index",
+      why: mongo ? "Finding the documents that belong to another one reads the whole collection." : "Deleting or updating a parent row scans the whole child table.",
       items: snapshot.relations.filter((r) => !r.indexed).map((r) => ({ tableId: r.source, label: `${r.source} (${r.sourceColumns.join(", ")})` })),
     },
     {
@@ -109,8 +111,8 @@ export function findIssues(snapshot: DatabaseSnapshot): Finding[] {
       items: base.flatMap((t) => t.indexes.filter((i) => !i.valid).map((i) => ({ tableId: t.id, label: `${t.id}: ${i.name}` }))),
     },
     {
-      id: "isolated", severity: "info", title: "Tables with no relationships",
-      why: "No foreign key or view connects them to anything else.",
+      id: "isolated", severity: "info", title: mongo ? "Collections with no relationships" : "Tables with no relationships",
+      why: mongo ? "No field was found that holds the id of another collection, and no view reads them." : "No foreign key or view connects them to anything else.",
       items: base.filter((t) => !index.neighbours.get(t.id)?.size).map((t) => ({ tableId: t.id, label: t.id })),
     },
   ];

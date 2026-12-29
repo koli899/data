@@ -5,6 +5,7 @@
 #   postgresql://quarry_reader:reader-password@localhost:55432/tidewater
 #   mysql://quarry_reader:reader-password@localhost:53306/tidewater
 #   mariadb://quarry_reader:reader-password@localhost:53307/tidewater
+#   mongodb://quarry_reader:reader-password@localhost:57017/tidewater
 name: quarry-dev
 services:
   postgres:
@@ -67,3 +68,22 @@ services:
       interval: 2s
       timeout: 3s
       retries: 90
+
+  mongodb:
+    image: mongo:7
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--quiet"]
+    ports: ["127.0.0.1:57017:27017"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: quarry_admin
+      MONGO_INITDB_ROOT_PASSWORD: admin-password
+      MONGO_INITDB_DATABASE: tidewater
+    volumes:
+      - ./sample/mongodb/seed.js:/docker-entrypoint-initdb.d/1-seed.js:ro
+      - ./sample/mongodb/dev-users.js:/docker-entrypoint-initdb.d/2-users.js:ro
+    mem_limit: 640m
+    healthcheck:
+      # While it seeds, the server only listens inside the container. Going through its own address means it's ready.
+      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://quarry_reader:reader-password@$$(hostname):27017/tidewater?authSource=admin\" --eval 'db.orders.findOne({}, { _id: 1 })'"]
+      interval: 5s
+      timeout: 8s
+      retries: 40

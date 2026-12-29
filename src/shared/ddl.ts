@@ -36,7 +36,7 @@ export function toMermaid(snapshot: DatabaseSnapshot, ids: Set<string>): string 
   const lines = ["erDiagram"];
   for (const r of snapshot.relations) {
     if (!ids.has(r.source) || !ids.has(r.target)) continue;
-    lines.push(`  ${mermaidName(r.target)} ${r.optional ? "|o" : "||"}--${r.cardinality === "one-to-one" ? "o|" : "o{"} ${mermaidName(r.source)} : "${r.sourceColumns.join(", ")}"`);
+    lines.push(`  ${mermaidName(r.target)} ${r.cardinality === "many-to-many" ? "}o" : r.optional ? "|o" : "||"}--${r.cardinality === "one-to-one" ? "o|" : "o{"} ${mermaidName(r.source)} : "${r.sourceColumns.join(", ")}"`);
   }
   for (const id of ids) {
     const t = tables.get(id);

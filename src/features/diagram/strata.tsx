@@ -15,6 +15,7 @@ import { useMedia } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { formatCompact, plural } from "@/shared/format";
 import { isView, type DatabaseSnapshot } from "@/shared/metadata";
+import { termsFor } from "@/shared/terms";
 import { useDiagram } from "@/stores/diagram";
 import type { CameraApi } from "./canvas";
 import { litFor } from "./lit";
@@ -34,6 +35,7 @@ function hasWebgl() {
 
 /** The database as rock layers: each schema a slab, each table a block, each reference a root. */
 export function Strata({ snapshot, visible, cameraRef, onFlat }: { snapshot: DatabaseSnapshot; visible: Set<string>; cameraRef: React.RefObject<CameraApi | null>; onFlat: () => void }) {
+  const words = termsFor(snapshot.engine);
   const [supported] = useState(hasWebgl);
   const [angle, setAngle] = useState<Angle>("angle");
   const [turn, setTurn] = useState(0);
@@ -45,10 +47,10 @@ export function Strata({ snapshot, visible, cameraRef, onFlat }: { snapshot: Dat
     return { raised: token("--raised"), canvas: token("--canvas"), ink: token("--ink"), line: token("--line-strong"), link: token("--ink-3"), verdigris: token("--verdigris"), layers: layout.layers.map((l) => token(l.color.slice(4, -1))), dark: theme === "dark" };
   }, [theme, layout]);
 
-  if (!supported) return <EmptyState className="h-full" icon={<Box />} title="3D needs WebGL" action={<Button variant="primary" onClick={onFlat}>Open the flat diagram</Button>}>This browser has WebGL turned off or doesn’t support it. The flat diagram shows the same tables and relationships.</EmptyState>;
+  if (!supported) return <EmptyState className="h-full" icon={<Box />} title="3D needs WebGL" action={<Button variant="primary" onClick={onFlat}>Open the flat diagram</Button>}>This browser has WebGL turned off or doesn’t support it. The flat diagram shows the same {words.tables} and relationships.</EmptyState>;
   if (!layout.blocks.length) return null;
   return (
-    <div className="absolute inset-0" role="img" aria-label={`3D view of ${plural(layout.blocks.length, "table")} in ${plural(layout.layers.length, "schema")}. The other views show the same data as text.`}>
+    <div className="absolute inset-0" role="img" aria-label={`3D view of ${plural(layout.blocks.length, words.table)} in ${plural(layout.layers.length, words.schema)}. The other views show the same data as text.`}>
       <Canvas flat frameloop="demand" dpr={[1, 2]} camera={{ fov: FOV, near: 0.5, far: 2000 }} gl={{ antialias: true, alpha: true }} onPointerMissed={() => useDiagram.getState().pick(null)}>
         <ambientLight intensity={colors.dark ? 1.5 : 1.9} />
         <directionalLight position={[6, 14, 9]} intensity={colors.dark ? 1.7 : 1.6} />
@@ -59,7 +61,7 @@ export function Strata({ snapshot, visible, cameraRef, onFlat }: { snapshot: Dat
       </Canvas>
       <Labels ref={overlay} snapshot={snapshot} layout={layout} />
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2">
-        <p className="rounded-md bg-canvas/85 px-2 py-1 text-xs leading-relaxed text-ink-2 max-md:hidden">Each layer is a schema. Lower layers are the ones others build on.<br />Taller blocks hold more rows. Drag to turn, scroll to zoom.</p>
+        <p className="rounded-md bg-canvas/85 px-2 py-1 text-xs leading-relaxed text-ink-2 max-md:hidden">{layout.layers.length > 1 && <>Each layer is a {words.schema}. Lower layers are the ones others build on.<br /></>}Taller blocks hold more {words.rows}. Drag to turn, scroll to zoom.</p>
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-lg bg-raised p-1 shadow-[0_0_0_1px_var(--line),var(--shadow-lift)]">
           <Segmented size="sm" aria-label="Camera" value={angle} onValueChange={(v) => { setAngle(v); setTurn((n) => n + 1); }} items={[{ value: "angle", label: "Angle" }, { value: "side", label: "Side" }]} />
           <Tooltip label="Back to the full view"><Button variant="ghost" size="icon-sm" aria-label="Back to the full view" onClick={() => setTurn((n) => n + 1)}><Maximize /></Button></Tooltip>

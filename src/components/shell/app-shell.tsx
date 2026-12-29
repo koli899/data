@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useStatusNotices } from "@/components/db/status";
+import { TermsContext, useTerms } from "@/components/db/terms";
 import { ThemeMenu } from "@/components/theme";
 import { Wordmark } from "@/components/brand";
 import { Sheet } from "@/components/ui/dialog";
@@ -12,10 +13,11 @@ import { useActiveConnection } from "@/lib/hooks";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { ConnectionDto } from "@/shared/connection";
+import { termsFor } from "@/shared/terms";
 import { useUi } from "@/stores/ui";
 import { CommandPalette } from "./command-palette";
-import { isActive, NAV, PHONE_TABS, SETTINGS } from "./nav";
-import { SchemaTree } from "./schema-tree";
+import { isActive, NAV, navLabel, PHONE_TABS, SETTINGS } from "./nav";
+import { SchemaTree, treeLabel } from "./schema-tree";
 import { NavLink, Sidebar } from "./sidebar";
 import { Topbar, type ShellUser } from "./topbar";
 
@@ -44,23 +46,26 @@ export function AppShell({ user, connections, children }: { user: ShellUser; con
   }, []);
 
   return (
-    <div className="flex h-dvh overflow-hidden">
-      <a href="#main" className="sr-only z-[80] rounded-md bg-ink px-3 py-2 text-canvas focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar user={user} />
-        <main id="main" className="relative min-h-0 flex-1 overflow-hidden bg-panel">{children}</main>
-        <PhoneTabs connectionId={connection?.id} />
+    <TermsContext.Provider value={termsFor(connection?.engine)}>
+      <div className="flex h-dvh overflow-hidden">
+        <a href="#main" className="sr-only z-[80] rounded-md bg-ink px-3 py-2 text-canvas focus:not-sr-only focus:absolute focus:left-2 focus:top-2">Skip to content</a>
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar user={user} />
+          <main id="main" className="relative min-h-0 flex-1 overflow-hidden bg-panel">{children}</main>
+          <PhoneTabs connectionId={connection?.id} />
+        </div>
+        <NavSheet connectionId={connection?.id} />
+        <CommandPalette />
       </div>
-      <NavSheet connectionId={connection?.id} />
-      <CommandPalette />
-    </div>
+    </TermsContext.Provider>
   );
 }
 
 function PhoneTabs({ connectionId }: { connectionId?: string }) {
   const pathname = usePathname();
   const setNav = useUi((s) => s.setNav);
+  const words = useTerms();
   const tab = "flex h-14 flex-1 flex-col items-center justify-center gap-1 text-2xs text-ink-3";
   return (
     <nav aria-label="Main" className="flex shrink-0 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] md:hidden">
@@ -69,7 +74,7 @@ function PhoneTabs({ connectionId }: { connectionId?: string }) {
         return (
           <Link key={item.id} href={item.href(connectionId)} aria-current={active ? "page" : undefined} className={cn(tab, "focus-inset", active && "font-medium text-ink", !connectionId && "opacity-50")}>
             <item.icon className="size-5" strokeWidth={active ? 2 : 1.7} />
-            {item.short ?? item.label}
+            {navLabel(item, words, true)}
           </Link>
         );
       })}
@@ -83,6 +88,7 @@ function NavSheet({ connectionId }: { connectionId?: string }) {
   const open = useUi((s) => s.navOpen);
   const setNav = useUi((s) => s.setNav);
   const close = () => setNav(false);
+  const tree = treeLabel(useTerms());
   return (
     <Sheet open={open} onOpenChange={setNav} title="Navigation" side="left" header={<><Wordmark className="flex-1" /><ThemeMenu /></>}>
       <div className="flex h-full flex-col">
@@ -92,8 +98,8 @@ function NavSheet({ connectionId }: { connectionId?: string }) {
           ))}
         </nav>
         {connectionId && (
-          <section aria-label="Schemas" className="flex min-h-64 flex-1 flex-col border-t border-line pt-2">
-            <h2 className="px-4 pb-1.5 text-xs font-medium text-ink-3">Schemas</h2>
+          <section aria-label={tree} className="flex min-h-64 flex-1 flex-col border-t border-line pt-2">
+            <h2 className="px-4 pb-1.5 text-xs font-medium text-ink-3">{tree}</h2>
             <SchemaTree connectionId={connectionId} onNavigate={close} rowHeight={40} />
           </section>
         )}

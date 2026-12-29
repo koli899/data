@@ -11,9 +11,14 @@ export type ConnectionSecrets = {
   database: string;
   username: string;
   password: string;
+  /** Only for MongoDB: the database that holds the user, when it was given. */
+  authSource?: string;
   sslMode: SslMode;
   sslCa: string | null;
 };
+
+/** `json` holds the rows as JSON, for a database that can say it better than columns can. */
+export type ExportBatch = { columns: ResultColumn[]; rows: Cell[][]; json?: string[] };
 
 /**
  * What one engine must provide. Services call this and nothing engine-specific,
@@ -29,7 +34,7 @@ export interface DatabaseAdapter {
   row(table: TableMeta, key: Record<string, string>): Promise<{ columns: ResultColumn[]; row: Cell[] | null }>;
   /** The SQL behind a view or table, or null when the engine can't tell. Tables are then rebuilt from metadata. */
   definition(table: TableMeta): Promise<string | null>;
-  stream(table: TableMeta, spec: ExportSpec, signal: AbortSignal): AsyncGenerator<{ columns: ResultColumn[]; rows: Cell[][] }>;
+  stream(table: TableMeta, spec: ExportSpec, signal: AbortSignal): AsyncGenerator<ExportBatch>;
   execute(spec: QuerySpec, signal: AbortSignal): Promise<QueryResult>;
   close(): Promise<void>;
 }

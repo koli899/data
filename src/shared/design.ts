@@ -1,3 +1,4 @@
+import { checkMongo, MONGO_TYPE, MONGO_TYPES, mongoScript } from "./design-mongo";
 import type { DatabaseSnapshot, ReferentialAction, TableMeta } from "./metadata";
 import { dialectOf, qualified, quoteIdent, SQLITE_SCHEMA, type Dialect } from "./sql";
 
@@ -14,6 +15,7 @@ const COMMON_TYPES: Record<Dialect, string[]> = {
   postgres: ["bigint", "integer", "uuid", "text", "varchar(255)", "boolean", "numeric(12,2)", "double precision", "date", "timestamptz", "jsonb", "text[]", "smallint", "bytea", "interval", "inet"],
   mysql: ["bigint unsigned", "int unsigned", "bigint", "int", "varchar(255)", "text", "tinyint(1)", "decimal(12,2)", "double", "date", "datetime", "timestamp", "json", "enum('a','b')", "char(36)", "binary(16)", "blob", "smallint"],
   sqlite: ["INTEGER", "TEXT", "REAL", "NUMERIC", "BLOB", "BOOLEAN", "DATE", "DATETIME", "DECIMAL(12,2)", "VARCHAR(255)", "JSON"],
+  mongo: MONGO_TYPES,
 };
 /** Types to suggest. MariaDB has a few of its own on top of those it shares with MySQL. */
 export function typesFor({ engine, version }: Pick<DatabaseSnapshot, "engine" | "version">): string[] {
@@ -22,7 +24,7 @@ export function typesFor({ engine, version }: Pick<DatabaseSnapshot, "engine" | 
   return [...types, ...(major > 10 || minor >= 7 ? ["uuid"] : []), "inet6"];
 }
 /** What a new column starts as. MySQL can't index text without a length, so it starts with a varchar. */
-export const FIRST_TYPE: Record<Dialect, string> = { postgres: "text", mysql: "varchar(255)", sqlite: "TEXT" };
+export const FIRST_TYPE: Record<Dialect, string> = { postgres: "text", mysql: "varchar(255)", sqlite: "TEXT", mongo: "string" };
 const newId = () => crypto.randomUUID();
 
 export const newColumn = (over: Partial<DraftColumn> = {}): DraftColumn => ({ id: newId(), name: "", type: "text", nullable: true, primary: false, unique: false, default: "", ...over });
@@ -32,17 +34,19 @@ const FIRST_COLUMNS: Record<Dialect, { id: string; moment: string; now: string }
   postgres: { id: "bigint", moment: "timestamptz", now: "now()" },
   mysql: { id: "bigint unsigned", moment: "datetime", now: "CURRENT_TIMESTAMP" },
   sqlite: { id: "INTEGER", moment: "DATETIME", now: "CURRENT_TIMESTAMP" },
+  mongo: { id: "objectId", moment: "date", now: "" },
 };
 export const nowIn = (dialect: Dialect) => FIRST_COLUMNS[dialect].now;
 
 export function newTable(draft: Draft, schema: string, at: { x: number; y: number }, dialect: Dialect = "postgres"): DraftTable {
   let n = 1;
-  while (draft.tables.some((t) => t.name === (n === 1 ? "new_table" : `new_table_${n}`))) n++;
+  const base = dialect === "mongo" ? "new_collection" : "new_table";
+  while (draft.tables.some((t) => t.name === (n === 1 ? base : `${base}_${n}`))) n++;
   const first = FIRST_COLUMNS[dialect];
   return {
-    id: newId(), schema, name: n === 1 ? "new_table" : `new_table_${n}`, ...at,
+    id: newId(), schema, name: n === 1 ? base : `${base}_${n}`, ...at,
     columns: [
-      newColumn({ name: "id", type: first.id, nullable: false, primary: true }),
+      newColumn({ name: dialect === "mongo" ? "_id" : "id", type: first.id, nullable: false, primary: true }),
       newColumn({ name: "created_at", type: first.moment, nullable: false, default: first.now }),
     ],
   };
@@ -74,8 +78,10 @@ export function addReference(draft: Draft, sourceId: string, targetId: string): 
   const source = draft.tables.find((t) => t.id === sourceId), target = draft.tables.find((t) => t.id === targetId);
   const key = target?.columns.find((c) => c.primary) ?? target?.columns.find((c) => c.unique);
   if (!source || !target || !key) return draft;
-  const base = key.name === "id" ? `${singular(target.name)}_id` : key.name;
-  let name = sourceId === targetId ? `parent_${base}` : base;
+  // MongoDB calls every key _id. The new name follows the style of the others: customer_id or customerId.
+  const camel = key.name === "_id" && draft.tables.some((t) => t.columns.some((c) => /[a-z]Id$/.test(c.name)));
+  const base = camel ? `${singular(target.name)}Id` : key.name === "id" || key.name === "_id" ? `${singular(target.name)}_id` : key.name;
+  let name = sourceId !== targetId ? base : camel ? `parent${base.charAt(0).toUpperCase()}${base.slice(1)}` : `parent_${base}`;
   for (let n = 2; source.columns.some((c) => c.name === name); n++) name = `${base}_${n}`;
   const column = newColumn({ name, type: referenceType(key.type), nullable: Boolean(source.existing) || sourceId === targetId });
   return {
@@ -85,7 +91,7 @@ export function addReference(draft: Draft, sourceId: string, targetId: string): 
 }
 
 /** Draws a relation between two chosen columns and lines up the type when it can. */
-export function connect(draft: Draft, source: { table: string; column: string }, target: { table: string; column: string }): Draft {
+export function connect(draft: Draft, source: { table: string; column: string }, target: { table: string; column: string }, dialect: Dialect = "postgres"): Draft {
   const find = (at: { table: string; column: string }) => draft.tables.find((t) => t.id === at.table)?.columns.find((c) => c.id === at.column);
   let [from, to] = [source, target];
   // Dragged from the key to the column that refers to it: turn it round.
@@ -93,7 +99,7 @@ export function connect(draft: Draft, source: { table: string; column: string },
   const a = find(from), b = find(to);
   if (!a || !b || a.id === b.id || draft.relations.some((r) => r.sourceColumn === a.id && r.targetColumn === b.id)) return draft;
   return {
-    tables: draft.tables.map((t) => (t.id !== from.table ? t : { ...t, columns: t.columns.map((c) => (c.id === a.id && !c.existing ? { ...c, type: referenceType(b.type) } : c)) })),
+    tables: draft.tables.map((t) => (t.id !== from.table ? t : { ...t, columns: t.columns.map((c) => (c.id === a.id && !c.existing ? { ...c, type: dialect === "mongo" && a.type.endsWith("[]") ? `${b.type}[]` : referenceType(b.type) } : c)) })),
     relations: [...draft.relations, { id: newId(), source: from.table, sourceColumn: a.id, target: to.table, targetColumn: b.id, onDelete: "NO ACTION" }],
   };
 }
@@ -104,6 +110,7 @@ const VALID_TYPE: Record<Dialect, RegExp> = {
   postgres: /^[\w\s(),."[\]]+$/,
   mysql: /^(?:[\w\s(),.]+|(?:enum|set)\s*\(\s*'(?:[^'\\;]|'')*'(?:\s*,\s*'(?:[^'\\;]|'')*')*\s*\))$/i,
   sqlite: /^[a-z_][\w ]*(?:\(\s*\d+\s*(?:,\s*\d+\s*)?\))?$/i,
+  mongo: MONGO_TYPE,
 };
 /** Types without a fixed size: MySQL can't make them a key or give them a plain default. */
 const LONG_TYPE = /^(tiny|medium|long)?(text|blob)\b|^json\b/i;
@@ -146,6 +153,7 @@ function checkSqlite(draft: Draft, snapshot: DatabaseSnapshot): Problem[] {
 export function checkDraft(draft: Draft, snapshot: DatabaseSnapshot): Problem[] {
   const out: Problem[] = [];
   const dialect = dialectOf(snapshot.engine);
+  if (dialect === "mongo") return checkMongo(draft, snapshot);
   // SQLite reads Orders and orders as one name, and has no other schema to tell people about.
   const same = (name: string) => (dialect === "sqlite" ? name.toLowerCase() : name);
   const called = (t: DraftTable) => (dialect === "sqlite" ? t.name : `${t.schema}.${t.name}`);
@@ -243,6 +251,7 @@ export function draftSql(draft: Draft, snapshot: DatabaseSnapshot): string {
   const out: string[] = [];
   const dialect = dialectOf(snapshot.engine), mysql = dialect === "mysql";
   if (dialect === "sqlite") return sqliteSql(draft, snapshot);
+  if (dialect === "mongo") return mongoScript(draft, snapshot);
   const ident = (name: string) => quoteIdent(name, dialect);
   const place = (t: DraftTable) => qualified(t.schema, t.name, dialect);
   // Databases Quarry isn't showing are still there, so they must not be created again.

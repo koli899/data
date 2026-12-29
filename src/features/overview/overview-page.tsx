@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { TypeGlyph } from "@/components/db/glyphs";
 import { SnapshotGate } from "@/components/db/snapshot-gate";
 import { StatusDot, useConnectionState } from "@/components/db/status";
+import { useTerms } from "@/components/db/terms";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/controls";
 import { Badge, EmptyState, Skeleton } from "@/components/ui/feedback";
@@ -18,8 +19,9 @@ import { keys, useHealth, useRefreshSnapshot } from "@/lib/queries";
 import { CONNECTION_STATES, isFile, type ConnectionDto } from "@/shared/connection";
 import { findIssues, indexSnapshot, linkCounts, schemaColor, type Finding } from "@/shared/derive";
 import { engineInfo } from "@/shared/engines";
-import { formatBytes, formatNumber, formatRelative, plural } from "@/shared/format";
+import { formatBytes, formatCompact, formatNumber, formatRelative, plural } from "@/shared/format";
 import { isView, type DatabaseSnapshot, type TypeFamily } from "@/shared/metadata";
+import { capital, termsFor } from "@/shared/terms";
 import { CrossSection, type Metric } from "./cross-section";
 
 const wrap = "mx-auto w-full max-w-6xl px-4 pb-16 pt-6 md:px-8 md:pt-8";
@@ -48,11 +50,15 @@ function Overview({ snapshot, connection }: { snapshot: DatabaseSnapshot; connec
   const views = snapshot.tables.filter((t) => isView(t.kind)).length;
   const issues = useMemo(() => findIssues(snapshot), [snapshot]);
   const db = `/db/${connection.id}`;
+  const words = termsFor(snapshot.engine), mongo = snapshot.engine === "mongodb";
+  const documents = snapshot.tables.reduce((n, t) => n + (t.rowEstimate ?? 0), 0);
   const stats: [string, string, string?][] = [
-    ["Schemas", formatNumber(snapshot.schemas.length)],
-    ["Tables", formatNumber(snapshot.tables.length - views), `${db}/tables?kind=tables`],
+    // A MongoDB connection opens one database, and there is nothing between it and its collections.
+    ...(mongo ? [] : [["Schemas", formatNumber(snapshot.schemas.length)] as [string, string]]),
+    [capital(words.tables), formatNumber(snapshot.tables.length - views), `${db}/tables?kind=tables`],
     ["Views", formatNumber(views), `${db}/tables?kind=views`],
-    ["Columns", formatNumber(snapshot.tables.reduce((n, t) => n + t.columns.length, 0))],
+    ...(mongo ? [["Documents", formatCompact(documents)] as [string, string]] : []),
+    [capital(words.columns), formatNumber(snapshot.tables.reduce((n, t) => n + t.columns.length, 0))],
     ["Relationships", formatNumber(snapshot.relations.length), `${db}/relationships`],
     ["Indexes", formatNumber(snapshot.tables.reduce((n, t) => n + t.indexes.length, 0))],
     ["Size", formatBytes(snapshot.sizeBytes)],
@@ -88,16 +94,16 @@ function Overview({ snapshot, connection }: { snapshot: DatabaseSnapshot; connec
         </dl>
 
         {snapshot.tables.length === 0 ? (
-          <EmptyState icon={<Database />} title="This database is empty" action={<Button asChild variant="primary"><Link href={`${db}/designer`}>Design a schema</Link></Button>}>Create a table, then refresh. Its layers will appear here.</EmptyState>
+          <EmptyState icon={<Database />} title="This database is empty" action={<Button asChild variant="primary"><Link href={`${db}/designer`}>Design a schema</Link></Button>}>Create a {words.table}, then refresh. {mongo ? "It" : "Its layers"} will appear here.</EmptyState>
         ) : (
           <>
             <section className="mt-10">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-semibold tracking-tight">Cross-section</h2>
-                  <p className="text-sm text-ink-2">Every schema is a layer and every block is a table, drawn to scale.</p>
+                  <p className="text-sm text-ink-2">{mongo ? "Every block is a collection, drawn to scale." : "Every schema is a layer and every block is a table, drawn to scale."}</p>
                 </div>
-                <Segmented aria-label="Measure by" value={metric} onValueChange={setMetric} items={[{ value: "size", label: "Size" }, { value: "rows", label: "Rows" }]} />
+                <Segmented aria-label="Measure by" value={metric} onValueChange={setMetric} items={[{ value: "size", label: "Size" }, { value: "rows", label: capital(words.rows) }]} />
               </div>
               <CrossSection snapshot={snapshot} connectionId={connection.id} metric={metric} />
             </section>
@@ -123,12 +129,13 @@ const Block = ({ title, aside, children }: { title: string; aside?: ReactNode; c
 );
 
 function Largest({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; connectionId: string }) {
+  const words = termsFor(snapshot.engine);
   const { schemaOrder } = indexSnapshot(snapshot);
   const top = snapshot.tables.filter((t) => t.sizeBytes).sort((a, b) => b.sizeBytes! - a.sizeBytes!).slice(0, 7);
   const max = top[0]?.sizeBytes ?? 1;
   const swatch = (label: string, share: string) => <span className="flex items-center gap-1.5"><span className="size-2 rounded-[2px]" style={{ background: `color-mix(in oklab, var(--ink-2) ${share}, var(--panel))` }} />{label}</span>;
   return (
-    <Block title="Largest tables" aside={<span className="flex gap-3 text-xs text-ink-2">{swatch("Data", "85%")}{swatch("Indexes", "35%")}</span>}>
+    <Block title={`Largest ${words.tables}`} aside={<span className="flex gap-3 text-xs text-ink-2">{swatch("Data", "85%")}{swatch("Indexes", "35%")}</span>}>
       {top.length ? (
         <ul className="-mx-2">
           {top.map((t) => {
@@ -154,10 +161,11 @@ function Largest({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; conne
 }
 
 function Connected({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; connectionId: string }) {
+  const words = termsFor(snapshot.engine);
   const { neighbours, schemaOrder, tables } = indexSnapshot(snapshot);
   const top = [...neighbours].filter(([, n]) => n.size).sort((a, b) => b[1].size - a[1].size).slice(0, 7);
   return (
-    <Block title="Most connected" aside={<span className="text-xs text-ink-2">Foreign keys and views</span>}>
+    <Block title="Most connected" aside={<span className="text-xs text-ink-2">{capital(words.links)} and views</span>}>
       {top.length ? (
         <ul className="-mx-2">
           {top.map(([id]) => {
@@ -174,22 +182,25 @@ function Connected({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; con
             );
           })}
         </ul>
-      ) : <p className="text-sm text-ink-2">No foreign keys or views connect these tables.</p>}
+      ) : <p className="text-sm text-ink-2">No {words.links} or views connect these {words.tables}.</p>}
     </Block>
   );
 }
 
 const FAMILY_LABEL: Record<TypeFamily, string> = { text: "Text", number: "Numbers", boolean: "Booleans", datetime: "Dates and times", json: "JSON", uuid: "UUIDs", enum: "Enums", array: "Arrays", binary: "Binary", other: "Other" };
 
+const MONGO_LABEL: Partial<typeof FAMILY_LABEL> = { json: "Objects", uuid: "IDs", array: "Lists", other: "Mixed or empty" };
+
 function Types({ snapshot }: { snapshot: DatabaseSnapshot }) {
+  const words = termsFor(snapshot.engine);
   const counts = [...Map.groupBy(snapshot.tables.flatMap((t) => t.columns), (c) => c.family)].map(([family, list]) => ({ family, n: list.length })).sort((a, b) => b.n - a.n);
   const max = counts[0]?.n ?? 1;
   return (
-    <Block title="Column types">
+    <Block title={`${capital(words.column)} types`}>
       <ul className="space-y-1">
         {counts.map(({ family, n }) => (
           <li key={family} className="grid grid-cols-[minmax(0,9rem)_1fr_2.5rem] items-center gap-3 py-1 text-sm sm:grid-cols-[minmax(0,11rem)_1fr_2.5rem]">
-            <span className="flex items-center gap-2 truncate"><TypeGlyph family={family} />{FAMILY_LABEL[family]}</span>
+            <span className="flex items-center gap-2 truncate"><TypeGlyph family={family} />{(snapshot.engine === "mongodb" && MONGO_LABEL[family]) || FAMILY_LABEL[family]}</span>
             <span className="h-3 rounded-r-[4px] bg-ink-3/45" style={{ width: `${Math.max((n / max) * 100, 1.5)}%` }} />
             <span className="tnum text-right text-xs text-ink-2">{formatNumber(n)}</span>
           </li>
@@ -200,6 +211,7 @@ function Types({ snapshot }: { snapshot: DatabaseSnapshot }) {
 }
 
 function Checks({ issues, connectionId }: { issues: Finding[]; connectionId: string }) {
+  const words = useTerms();
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Block title="Schema checks" aside={<span className="text-xs text-ink-2">{issues.length ? plural(issues.filter((i) => i.severity === "warn").length, "thing") + " to look at" : "All clear"}</span>}>
@@ -219,7 +231,7 @@ function Checks({ issues, connectionId }: { issues: Finding[]; connectionId: str
             );
           })}
         </ul>
-      ) : <p className="flex items-center gap-2 text-sm text-ink-2"><ShieldCheck className="size-4 text-ok" /> Every table has a primary key and every foreign key has an index.</p>}
+      ) : <p className="flex items-center gap-2 text-sm text-ink-2"><ShieldCheck className="size-4 text-ok" /> {words.query === "SQL" ? "Every table has a primary key and every foreign key has an index." : "Every reference has an index."}</p>}
     </Block>
   );
 }

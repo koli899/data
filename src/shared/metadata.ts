@@ -2,7 +2,7 @@
  * Engine-neutral description of a database. Adapters produce it, everything else
  * (explorer, diagrams, autocomplete, command palette) reads it.
  */
-export type TableKind = "table" | "partitioned" | "view" | "matview" | "foreign" | "virtual";
+export type TableKind = "table" | "partitioned" | "view" | "matview" | "foreign" | "virtual" | "timeseries";
 
 export type TypeFamily = "text" | "number" | "boolean" | "datetime" | "json" | "uuid" | "enum" | "array" | "binary" | "other";
 
@@ -19,6 +19,14 @@ export type ColumnMeta = {
   comment: string | null;
   /** SQLite keeps many dates as a count of seconds or milliseconds since 1970. */
   epoch?: "s" | "ms";
+  /** MongoDB: a field inside another one, such as address.city. The grid shows it as part of that one. */
+  nested?: true;
+  /** MongoDB: the lists between the document and this value, outermost first. items.sku has ["items"], and so does a list of tags itself. */
+  lists?: string[];
+  /** MongoDB: the share of the sampled documents that have a value here, from 0 to 1. */
+  seen?: number;
+  /** MongoDB: the sampled documents share a handful of values, so it works as a category. */
+  few?: true;
 };
 
 export type IndexMeta = {
@@ -70,14 +78,16 @@ export type RelationMeta = {
   sourceColumns: string[];
   target: string;
   targetColumns: string[];
-  /** Read from target to source: one-to-one or one-to-many. */
-  cardinality: "one-to-one" | "one-to-many";
+  /** Read from target to source. A MongoDB document can hold a list of references, and then it's many-to-many. */
+  cardinality: "one-to-one" | "one-to-many" | "many-to-many";
   /** True when the referencing side may be NULL. */
   optional: boolean;
   onUpdate: ReferentialAction;
   onDelete: ReferentialAction;
   /** True when an index covers the referencing columns. */
   indexed: boolean;
+  /** Not declared anywhere: these values were looked up, and this many of them exist in the target. */
+  found?: { matched: number; checked: number };
 };
 
 export type DependencyMeta = { source: string; target: string };

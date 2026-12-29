@@ -1,7 +1,8 @@
 import type { Edge, Node } from "@xyflow/react";
 import { indexSnapshot, schemaColor } from "@/shared/derive";
-import { shortType } from "@/shared/format";
+import { plural, shortType } from "@/shared/format";
 import type { ColumnMeta, DatabaseSnapshot, RelationMeta, TableMeta } from "@/shared/metadata";
+import { capital, termsFor } from "@/shared/terms";
 import type { ColumnMode } from "@/stores/diagram";
 import type { Route } from "./layout-graph";
 
@@ -38,9 +39,11 @@ function pickColumns(table: TableMeta, mode: ColumnMode, foreign: Set<string>, r
   if (mode === "names") return { columns: [], hiddenCount: 0 };
   const key = (c: ColumnMeta) => table.primaryKey.includes(c.name) || foreign.has(c.name) || referenced.has(c.name);
   if (mode === "keys") return { columns: table.columns.filter(key), hiddenCount: 0 };
-  if (expanded || table.columns.length <= MAX_ROWS) return { columns: table.columns, hiddenCount: 0 };
+  // Fields inside another one wait behind the button, unless a line starts or ends there.
+  const plain = table.columns.filter((c) => !c.nested || key(c));
+  if (expanded || (table.columns.length <= MAX_ROWS && plain.length === table.columns.length)) return { columns: table.columns, hiddenCount: 0 };
   const keep = new Set(table.columns.filter(key).map((c) => c.name));
-  for (const c of table.columns) if (keep.size < MAX_ROWS) keep.add(c.name);
+  for (const c of plain) if (keep.size < MAX_ROWS) keep.add(c.name);
   const columns = table.columns.filter((c) => keep.has(c.name));
   return { columns, hiddenCount: table.columns.length - columns.length };
 }
@@ -49,6 +52,7 @@ const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(
 
 export function buildTables(snapshot: DatabaseSnapshot, ids: Set<string>, mode: ColumnMode, expanded: Set<string>, compact = false) {
   const { tables, foreignKeys, incoming, schemaOrder } = indexSnapshot(snapshot);
+  const words = termsFor(snapshot.engine);
   const nodes: DiagramNode[] = [];
   for (const id of ids) {
     const table = tables.get(id);
@@ -61,7 +65,7 @@ export function buildTables(snapshot: DatabaseSnapshot, ids: Set<string>, mode: 
     const height = HEAD + (columns.length ? columns.length * ROW + 7 : 0) + (hiddenCount ? FOOT : 0);
     nodes.push({
       id, type: "table", position: { x: 0, y: 0 }, width, height,
-      ariaLabel: `${table.id}, ${table.columns.length} columns`,
+      ariaLabel: `${table.id}, ${plural(table.columns.length, words.column)}`,
       data: { table, color: schemaColor(schemaOrder, table.schema), columns, hiddenCount, foreign, compact },
     });
   }
@@ -100,6 +104,7 @@ export function buildDependencies(snapshot: DatabaseSnapshot, ids: Set<string>):
 
 export function buildSchemaMap(snapshot: DatabaseSnapshot): { nodes: DiagramNode[]; edges: DiagramEdge[] } {
   const { tables, schemaOrder } = indexSnapshot(snapshot);
+  const words = termsFor(snapshot.engine);
   const bySchema = Map.groupBy(snapshot.tables, (t) => t.schema);
   const nodes = snapshot.schemas.map(({ name }): DiagramNode => {
     const list = bySchema.get(name) ?? [];
@@ -107,7 +112,7 @@ export function buildSchemaMap(snapshot: DatabaseSnapshot): { nodes: DiagramNode
     const largest = [...list].sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0)).slice(0, 4).map((t) => t.name);
     return {
       id: `schema:${name}`, type: "schema", position: { x: 0, y: 0 }, width: 236, height: 64 + largest.length * 20 + (list.length > 4 ? 20 : 0) + 8,
-      ariaLabel: `Schema ${name}, ${list.length} tables and views`,
+      ariaLabel: `${capital(words.schema)} ${name}, ${list.length} ${words.tables} and views`,
       data: { name, color: schemaColor(schemaOrder, name), tables: list.length - views, views, bytes: list.reduce((n, t) => n + (t.sizeBytes ?? 0), 0), largest },
     };
   });

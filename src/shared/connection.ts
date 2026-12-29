@@ -11,14 +11,31 @@ export const CONNECTION_COLORS = [1, 2, 3, 4, 5, 6] as const;
 export const isFile = (engine: EngineId) => engine === "sqlite";
 export const NO_SERVER = { host: "", port: 0, username: "", sslMode: "disable" } as const;
 
+/** A MongoDB connection without a port is a mongodb+srv address: DNS says which servers there are. */
+export const isSrv = (c: { engine: EngineId; port: number | string }) => c.engine === "mongodb" && Number(c.port) === 0;
+const ONE_HOST = /^(?:\[([\da-f:.]+)\]|([\w.-]+))(?::(\d{1,5}))?$/i;
+/** "a.example.com, b.example.com:27018" as separate servers, or null when a part isn't a host. */
+export function splitHosts(hosts: string, port: number): { host: string; port: number }[] | null {
+  const out: { host: string; port: number }[] = [];
+  for (const part of hosts.split(",").map((p) => p.trim()).filter(Boolean)) {
+    // A bare IPv6 address has colons of its own.
+    const m = /^[\da-f:.]*:[\da-f:.]*:[\da-f:.]*$/i.test(part) ? [part, part, "", ""] : ONE_HOST.exec(part);
+    if (!m) return null;
+    out.push({ host: m[1] || m[2], port: m[3] ? Number(m[3]) : port });
+  }
+  return out.length && out.every((h) => h.port > 0 && h.port <= 65535) ? out : null;
+}
+
 const fields = z.object({
   name: z.string().trim().min(1, "Give this connection a name").max(60),
   engine: z.enum(["postgres", "mysql", "mariadb", "sqlite", "mssql", "mongodb"]),
-  host: z.string().trim().max(253).regex(/^[^\s/@?#]*$/, "Enter only the host name or IP address"),
+  host: z.string().trim().max(1000).transform((h) => h.replace(/\s*,\s*/g, ",")).pipe(z.string().regex(/^[^\s/@?#]*$/, "Enter only the host name or IP address")),
   port: z.coerce.number({ error: "Enter a port" }).int().min(0, "Use a port from 1 to 65535").max(65535, "Use a port from 1 to 65535"),
   /** For SQLite, the file. */
   database: z.string().trim().max(1000),
   username: z.string().trim().max(128),
+  /** Only for MongoDB: the database that holds the user. Empty means finding out. */
+  authSource: z.string().trim().max(64).optional(),
   sslMode: z.enum(SSL_MODES),
   sslCa: z.string().max(20_000).optional(),
   color: z.coerce.number().int().min(1).max(6).default(1),
@@ -30,6 +47,8 @@ type Address = { engine: EngineId; host: string; port: number; database: string;
 /** What's missing from an address, by field. It depends on the engine, so no single field can tell. */
 export function missingFields(v: Address): Partial<Record<keyof Address, string>> {
   if (isFile(v.engine)) return v.database ? {} : { database: "Choose a file" };
+  // MongoDB can run without users, and a test can list the databases to choose from.
+  if (v.engine === "mongodb") return v.host ? {} : { host: "Enter a host" };
   return {
     ...(!v.host && { host: "Enter a host" }), ...(!v.port && { port: "Use a port from 1 to 65535" }),
     ...(!v.database && { database: "Enter a database name" }), ...(!v.username && { username: "Enter a username" }),
@@ -57,6 +76,8 @@ export type ConnectionDto = {
   port: number;
   database: string;
   username: string;
+  /** Empty when it was left for Quarry to find out. */
+  authSource: string;
   sslMode: SslMode;
   hasCa: boolean;
   color: number;
@@ -68,7 +89,7 @@ export type ConnectionDto = {
 
 /** Where a connection leads, for people to read. */
 export const placeOf = (c: Pick<ConnectionDto, "engine" | "host" | "port" | "database" | "username">) =>
-  isFile(c.engine) ? c.database : `${c.username}@${c.host}:${c.port}/${c.database}`;
+  isFile(c.engine) ? c.database : `${c.username && `${c.username}@`}${c.host}${isSrv(c) || c.host.includes(",") ? "" : `:${c.port}`}/${c.database}`;
 
 /** A SQLite file that Quarry may open. The name is its path inside the server's folder. */
 export type SqliteFile = { name: string; sizeBytes: number };
@@ -113,6 +134,10 @@ export type ConnectionReport = {
   canWrite: boolean | null;
   /** With the state wrong_engine: what the server really is. */
   actual?: EngineId;
+  /** MongoDB: the database that turned out to hold the user. */
+  authSource?: string;
+  /** With the state database_missing: those that do exist, as far as this user may know. */
+  databases?: string[];
 };
 
 export type ParsedUrl = {
@@ -124,6 +149,7 @@ export type ParsedUrl = {
   password: string;
   sslMode: SslMode | null;
   provider: string | null;
+  authSource?: string;
 };
 
 const PROVIDERS: [RegExp, string][] = [
@@ -191,11 +217,12 @@ export function parseConnectionUrl(raw: string): ParsedUrl | null {
   const authority = slash >= 0 ? location.slice(0, slash) : location;
   const database = slash >= 0 ? location.slice(slash + 1) : "";
   const colon = userinfo.indexOf(":");
+  const params = new URLSearchParams(query);
+  if (engine.id === "mongodb") return mongoUrl(scheme, authority, decode(database), userinfo, params);
 
   const hostMatch = /^(\[[^\]]+\]|[^:]*)(?::(\d+))?$/.exec(authority.split(",")[0]);
   if (!hostMatch) return null;
 
-  const params = new URLSearchParams(query);
   // MySQL tools write ssl-mode=VERIFY_IDENTITY, and PlanetScale ssl={"rejectUnauthorized":true}.
   const given = [...params].find(([key]) => /^ssl-?mode$/i.test(key))?.[1] ?? params.get("ssl") ?? params.get("useSSL") ?? "";
   const ssl = /"rejectUnauthorized"\s*:\s*true/.test(given) ? "verify-full" : /"rejectUnauthorized"/.test(given) ? "require" : given.toLowerCase().replaceAll("_", "-");
@@ -216,5 +243,22 @@ export function parseConnectionUrl(raw: string): ParsedUrl | null {
     password: colon >= 0 ? decode(userinfo.slice(colon + 1)) : "",
     sslMode,
     provider: detectProvider(host),
+  };
+}
+
+/** A set of servers can be named one by one, or by a DNS record. Encryption works the other way round from Postgres: asking for it also asks for a check. */
+function mongoUrl(scheme: string, authority: string, database: string, userinfo: string, params: URLSearchParams): ParsedUrl | null {
+  const srv = scheme === "mongodb+srv", hosts = splitHosts(authority, 27017);
+  if (!hosts || (srv && hosts.length > 1)) return null;
+  const on = (name: string) => params.get(name)?.toLowerCase();
+  const wanted = on("tls") ?? on("ssl") ?? (srv ? "true" : null);
+  const unchecked = ["tlsinsecure", "tlsallowinvalidcertificates", "tlsallowinvalidhostnames"].some((name) => [...params].some(([key, value]) => key.toLowerCase() === name && value.toLowerCase() === "true"));
+  const colon = userinfo.indexOf(":"), [{ host, port }] = hosts;
+  const show = (h: { host: string; port: number }) => `${h.host.includes(":") ? `[${h.host}]` : h.host}${h.port === 27017 ? "" : `:${h.port}`}`;
+  return {
+    engine: "mongodb", host: hosts.length > 1 ? hosts.map(show).join(",") : host, port: srv ? 0 : hosts.length > 1 ? 27017 : port, database,
+    username: decode(colon >= 0 ? userinfo.slice(0, colon) : userinfo), password: colon >= 0 ? decode(userinfo.slice(colon + 1)) : "",
+    sslMode: wanted === "true" ? (unchecked ? "require" : "verify-full") : wanted === "false" ? "disable" : null,
+    provider: detectProvider(host), authSource: params.get("authSource") ?? "",
   };
 }

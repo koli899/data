@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KindGlyph } from "@/components/db/glyphs";
 import { SnapshotGate } from "@/components/db/snapshot-gate";
+import { useTerms } from "@/components/db/terms";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Segmented } from "@/components/ui/controls";
 import { EmptyState, Skeleton, useCopy } from "@/components/ui/feedback";
@@ -19,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { toMermaid } from "@/shared/ddl";
 import { indexSnapshot, schemaColor } from "@/shared/derive";
 import type { DatabaseSnapshot, TableMeta } from "@/shared/metadata";
+import { capital, termsFor } from "@/shared/terms";
 import { useDiagram, type ColumnMode } from "@/stores/diagram";
 import { Canvas, CanvasSkeleton, type CameraApi, type Graph } from "./canvas";
 import { Details } from "./details";
@@ -53,6 +55,7 @@ const defaultMode = (tables: number): ColumnMode => (tables <= 14 ? "all" : tabl
 const EMPTY: string[] = [];
 
 function Workspace({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; connectionId: string }) {
+  const words = termsFor(snapshot.engine);
   const [params, setParams] = useUrlState();
   const view: View = VIEWS.find((v) => v.value === params.get("view"))?.value ?? "er";
   const { tables, neighbours } = indexSnapshot(snapshot);
@@ -132,20 +135,21 @@ function Workspace({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; con
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  if (!snapshot.tables.length) return <EmptyState className="h-full" icon={<Waypoints />} title="No tables to draw yet">Create a table, then refresh the schema. Foreign keys become lines between tables.</EmptyState>;
+  if (!snapshot.tables.length) return <EmptyState className="h-full" icon={<Waypoints />} title={`No ${words.tables} to draw yet`}>Create a {words.table}, then refresh the schema. {capital(words.links)} become lines between {words.tables}.</EmptyState>;
 
   const shownIds = () => new Set(graph.nodes.map((n) => n.id));
   const mermaid = () => toMermaid(snapshot, view === "schemas" ? visible : shownIds());
-  const columnOptions = [{ value: "all", label: "All columns" }, { value: "keys", label: "Keys only" }, { value: "names", label: "Names only" }];
+  const views = VIEWS.map((v) => (v.value === "focus" ? { ...v, label: `One ${words.table}` } : v));
+  const columnOptions = [{ value: "all", label: `All ${words.columns}` }, { value: "keys", label: "Keys only" }, { value: "names", label: "Names only" }];
 
   return (
     <div className={cn("flex h-full flex-col", full && "fixed inset-0 z-40 bg-panel")}>
       <h1 className="sr-only">Relationships in {snapshot.database}</h1>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-2 md:px-3">
-        <Segmented className="max-lg:hidden" aria-label="View" value={view} onValueChange={changeView} items={VIEWS.map((v) => ({ value: v.value, label: <><v.icon /> {v.label}</> }))} />
-        <Select className="w-40 lg:hidden" aria-label="View" value={view} onValueChange={(v) => changeView(v as View)} options={VIEWS.map((v) => ({ value: v.value, label: v.label }))} />
+        <Segmented className="max-lg:hidden" aria-label="View" value={view} onValueChange={changeView} items={views.map((v) => ({ value: v.value, label: <><v.icon /> {v.label}</> }))} />
+        <Select className="w-40 lg:hidden" aria-label="View" value={view} onValueChange={(v) => changeView(v as View)} options={views.map((v) => ({ value: v.value, label: v.label }))} />
         <div className="ml-auto flex items-center gap-1.5">
-          {(view === "er" || view === "focus") && <Select size="sm" className="w-32 max-sm:hidden" aria-label="Columns shown" value={mode} onValueChange={(v) => setMode(v as ColumnMode)} options={columnOptions} />}
+          {(view === "er" || view === "focus") && <Select size="sm" className="w-32 max-sm:hidden" aria-label={`${capital(words.columns)} shown`} value={mode} onValueChange={(v) => setMode(v as ColumnMode)} options={columnOptions} />}
           {(view === "er" || view === "deps" || view === "3d") && <TablePicker snapshot={snapshot} hidden={hidden} onChange={(ids) => setHidden(connectionId, ids)} />}
           <Menu>
             <Tooltip label="Layout and export"><MenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Layout and export"><Ellipsis /></Button></MenuTrigger></Tooltip>
@@ -167,7 +171,7 @@ function Workspace({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; con
           <Canvas graph={graph} storageKey={storageKey} regions={group} cameraRef={camera} panelOpen={Boolean(picked)} onExpand={(id) => setExpanded((s) => new Set(s).add(id))} />
         )}
         <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2 *:pointer-events-auto">
-          <TableSearch key={view} snapshot={snapshot} onChoose={choose} placeholder={view === "focus" && focus ? focus : "Find a table"} />
+          <TableSearch key={view} snapshot={snapshot} onChoose={choose} placeholder={view === "focus" && focus ? focus : `Find a ${words.table}`} />
           {view === "focus" && (
             <div className="flex h-8 items-center gap-2 rounded-lg bg-raised pl-2.5 pr-0.5 text-xs text-ink-2 shadow-[0_0_0_1px_var(--line),var(--shadow-lift)] pointer-coarse:h-10">
               Steps away
@@ -176,7 +180,7 @@ function Workspace({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; con
           )}
         </div>
         {!visible.size && view !== "schemas" && view !== "focus" && (
-          <EmptyState className="absolute inset-0" title="Every table is hidden" action={<Button variant="primary" onClick={() => setHidden(connectionId, [])}>Show all tables</Button>} />
+          <EmptyState className="absolute inset-0" title={`Every ${words.table} is hidden`} action={<Button variant="primary" onClick={() => setHidden(connectionId, [])}>Show all {words.tables}</Button>} />
         )}
         <AnimatePresence>
           {picked && (
@@ -196,6 +200,7 @@ function Workspace({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; con
 }
 
 function TableSearch({ snapshot, onChoose, placeholder }: { snapshot: DatabaseSnapshot; onChoose: (table: TableMeta) => void; placeholder: string }) {
+  const words = useTerms();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -216,7 +221,7 @@ function TableSearch({ snapshot, onChoose, placeholder }: { snapshot: DatabaseSn
     <div className="relative w-full sm:w-60">
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
       <input
-        ref={input} value={query} placeholder={placeholder} aria-label="Find a table" role="combobox" aria-expanded={showing} aria-controls="diagram-results" aria-activedescendant={showing && results[active] ? `diagram-result-${active}` : undefined}
+        ref={input} value={query} placeholder={placeholder} aria-label={`Find a ${words.table}`} role="combobox" aria-expanded={showing} aria-controls="diagram-results" aria-activedescendant={showing && results[active] ? `diagram-result-${active}` : undefined}
         onChange={(e) => { setQuery(e.target.value); setActive(0); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(i + 1, results.length - 1)); }
@@ -227,7 +232,7 @@ function TableSearch({ snapshot, onChoose, placeholder }: { snapshot: DatabaseSn
         className="h-8 w-full rounded-lg bg-raised pl-8 pr-3 text-sm shadow-[0_0_0_1px_var(--line),var(--shadow-lift)] outline-none placeholder:text-ink-3 focus:shadow-[0_0_0_2px_var(--verdigris)] pointer-coarse:h-11"
       />
       {showing && (
-        <ul id="diagram-results" role="listbox" aria-label="Tables" className="absolute inset-x-0 top-full mt-1.5 rounded-lg bg-raised p-1 shadow-pop">
+        <ul id="diagram-results" role="listbox" aria-label={capital(words.tables)} className="absolute inset-x-0 top-full mt-1.5 rounded-lg bg-raised p-1 shadow-pop">
           {results.map((t, i) => (
             <li key={t.id} id={`diagram-result-${i}`} role="option" aria-selected={i === active} onPointerMove={() => setActive(i)} onPointerDown={(e) => { e.preventDefault(); choose(t); }}
               className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm pointer-coarse:py-2.5", i === active && "bg-hover")}>
@@ -235,7 +240,7 @@ function TableSearch({ snapshot, onChoose, placeholder }: { snapshot: DatabaseSn
               <span className="truncate">{t.name}</span><span className="ml-auto truncate text-xs text-ink-3">{t.schema}</span>
             </li>
           ))}
-          {!results.length && <li className="px-2 py-1.5 text-sm text-ink-3">No table matches “{text}”.</li>}
+          {!results.length && <li className="px-2 py-1.5 text-sm text-ink-3">No {words.table} matches “{text}”.</li>}
         </ul>
       )}
     </div>
@@ -244,6 +249,7 @@ function TableSearch({ snapshot, onChoose, placeholder }: { snapshot: DatabaseSn
 
 /** Show or hide tables, one at a time or a schema at once. */
 function TablePicker({ snapshot, hidden, onChange }: { snapshot: DatabaseSnapshot; hidden: Set<string>; onChange: (hidden: string[]) => void }) {
+  const words = useTerms();
   const [filter, setFilter] = useState("");
   const { schemaOrder } = indexSnapshot(snapshot);
   const query = filter.trim().toLowerCase();
@@ -256,10 +262,10 @@ function TablePicker({ snapshot, hidden, onChange }: { snapshot: DatabaseSnapsho
   const shown = snapshot.tables.filter((t) => !hidden.has(t.id)).length;
   return (
     <Popover onOpenChange={() => setFilter("")}>
-      <PopoverTrigger asChild><Button size="sm"><Eye /><span className="tnum">{shown}<span className="font-normal text-ink-3"> of {snapshot.tables.length}</span></span><span className="sr-only">tables shown. Choose tables</span></Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button size="sm"><Eye /><span className="tnum">{shown}<span className="font-normal text-ink-3"> of {snapshot.tables.length}</span></span><span className="sr-only">{words.tables} shown. Choose {words.tables}</span></Button></PopoverTrigger>
       <PopoverContent align="end" className="flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-72 flex-col p-0">
         <div className="flex items-center gap-1 border-b border-line p-1.5">
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter tables" aria-label="Filter tables" className="h-7 min-w-0 flex-1 rounded-md bg-transparent px-2 text-sm outline-none placeholder:text-ink-3 pointer-coarse:h-10" />
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Filter ${words.tables}`} aria-label={`Filter ${words.tables}`} className="h-7 min-w-0 flex-1 rounded-md bg-transparent px-2 text-sm outline-none placeholder:text-ink-3 pointer-coarse:h-10" />
           <Button variant="ghost" size="sm" disabled={!hidden.size} onClick={() => onChange([])}>Show all</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -280,7 +286,7 @@ function TablePicker({ snapshot, hidden, onChange }: { snapshot: DatabaseSnapsho
               </section>
             );
           })}
-          {!groups.length && <p className="p-3 text-center text-xs text-ink-3">No table matches “{filter}”.</p>}
+          {!groups.length && <p className="p-3 text-center text-xs text-ink-3">No {words.table} matches “{filter}”.</p>}
         </div>
       </PopoverContent>
     </Popover>

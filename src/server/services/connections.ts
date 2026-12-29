@@ -27,7 +27,7 @@ const MAX_PER_USER = 50;
 
 export const toDto = (row: Row): ConnectionDto => ({
   id: row.id, name: row.name, engine: row.engine as EngineId, host: row.host, port: row.port, database: row.database,
-  username: row.username, sslMode: row.sslMode as SslMode, hasCa: row.hasCa, color: row.color,
+  username: row.username, authSource: row.authSource ?? "", sslMode: row.sslMode as SslMode, hasCa: row.hasCa, color: row.color,
   allowWrites: row.allowWrites && !row.isSample, isSample: row.isSample,
   createdAt: row.createdAt.toISOString(), lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
 });
@@ -51,7 +51,7 @@ function secretsOf(row: Row): ConnectionSecrets {
   } catch {
     throw new ConnectionError("auth_failed", "The stored password can't be decrypted. The server's encryption key has changed. Enter the password again.");
   }
-  return { host: row.host, port: row.port, database: row.database, username: row.username, sslMode: row.sslMode as SslMode, ...secret };
+  return { host: row.host, port: row.port, database: row.database, username: row.username, authSource: row.authSource ?? "", sslMode: row.sslMode as SslMode, ...secret };
 }
 
 function assertSupported(engine: EngineId) {
@@ -60,8 +60,14 @@ function assertSupported(engine: EngineId) {
   return factory;
 }
 
+/** MongoDB can be tested without a database, to see which there are. It can't be opened without one. */
+const assertDatabase = (engine: EngineId, database: string) => {
+  if (!database) throw new AppError("invalid", "Enter a database name.", { fields: { database: engine === "mongodb" ? "Enter a database name, or test the connection to see which there are" : "Enter a database name" } });
+};
+
 export function createConnection(userId: string, input: ConnectionInput): ConnectionDto {
   assertSupported(input.engine);
+  assertDatabase(input.engine, input.database);
   if (listConnections(userId).length >= MAX_PER_USER) throw new AppError("conflict", `You can save up to ${MAX_PER_USER} connections.`);
   const id = newId();
   const { password, sslCa, ...rest } = isFile(input.engine) ? { ...input, ...NO_SERVER, password: "", sslCa: undefined } : input;
@@ -79,15 +85,16 @@ export function createSampleConnection(userId: string): ConnectionDto {
 }
 
 /** Same server and credentials, different database. */
-export function cloneForDatabase(userId: string, id: string, database: string): ConnectionDto {
+export async function cloneForDatabase(userId: string, id: string, database: string): Promise<ConnectionDto> {
   const row = ownedConnection(userId, id);
   if (row.isSample) throw new AppError("invalid", "The sample has only one database.");
-  const twin = listConnections(userId).find((c) => c.host === row.host && c.port === row.port && c.username === row.username && c.database === database);
+  const twin = listConnections(userId).find((c) => c.host === row.host && c.port === row.port && c.username === row.username && c.engine === row.engine && c.database === database);
   if (twin) return twin;
   const secrets = secretsOf(row);
   return createConnection(userId, {
     name: database.slice(0, 60), engine: row.engine as EngineId, host: row.host, port: row.port, database, username: row.username,
-    password: secrets.password, sslMode: secrets.sslMode, sslCa: secrets.sslCa ?? undefined, color: row.color, allowWrites: false,
+    // Without a name, the user is looked for in the database being opened. That isn't the new one.
+    authSource: row.authSource || (row.engine === "mongodb" && row.username ? ((await checkConnection(userId, id)).authSource ?? "") : ""), password: secrets.password, sslMode: secrets.sslMode, sslCa: secrets.sslCa ?? undefined, color: row.color, allowWrites: false,
   });
 }
 
@@ -101,10 +108,13 @@ export async function updateConnection(userId: string, id: string, input: z.outp
   // An update can leave fields out, so only the result shows whether something is missing.
   const missing = missingFields({ ...row, ...input, engine });
   if (Object.keys(missing).length) throw new AppError("invalid", "Some fields are missing.", { fields: missing });
+  assertDatabase(engine, input.database ?? row.database);
   const { password, sslCa, ...rest } = file ? { ...input, ...NO_SERVER, password: "", sslCa: "" } : input;
   // Sending a stored password to a new address would hand it to whoever runs that address.
   const moved = !file && ((input.host !== undefined && input.host !== row.host) || (input.port !== undefined && input.port !== row.port));
-  if (moved && password === undefined) throw new AppError("invalid", "Enter the password again to use it with a different host or port.", { fields: { password: "Required when the host or port changes" } });
+  // MongoDB can run without users, and then there never was a password.
+  const nobody = engine === "mongodb" && !(input.username ?? row.username) && !secretsOf(row).password;
+  if (moved && password === undefined && !nobody) throw new AppError("invalid", "Enter the password again to use it with a different host or port.", { fields: { password: "Required when the host or port changes" } });
   let secret = row.secret;
   let hasCa = row.hasCa;
   if (password !== undefined || sslCa !== undefined) {
@@ -202,7 +212,7 @@ export async function testSettings(userId: string, input: z.output<typeof connec
   let adapter: DatabaseAdapter | undefined;
   try {
     adapter = await assertSupported(input.engine)({
-      host: input.host, port: input.port, database: input.database, username: input.username, password: password ?? "", sslMode: input.sslMode, sslCa,
+      host: input.host, port: input.port, database: input.database, username: input.username, authSource: input.authSource, password: password ?? "", sslMode: input.sslMode, sslCa,
     });
     return await adapter.probe();
   } catch (error) {

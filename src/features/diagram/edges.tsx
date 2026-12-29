@@ -63,8 +63,8 @@ export const RelationEdge = memo(function RelationEdge({ id, source, target, dat
     <g className={cn("transition-opacity duration-200", lit === "off" ? "opacity-[0.07]" : lit === "on" ? "opacity-100" : data.route ? "opacity-60" : "opacity-[0.22]")}>
       <path d={path} fill="none" stroke={color} strokeWidth={lit === "on" ? 1.8 : 1.2} />
       {lit === "on" && <path d={path} fill="none" stroke="var(--raised)" strokeWidth="1.8" strokeDasharray="3 17" className="animate-[edge-flow_1.1s_linear_infinite] motion-reduce:hidden" />}
-      <End x={sx} y={sy} d={sd} many={relation.cardinality === "one-to-many"} optional color={color} />
-      <End x={tx} y={ty} d={td} many={false} optional={relation.optional} color={color} />
+      <End x={sx} y={sy} d={sd} many={relation.cardinality !== "one-to-one"} optional color={color} />
+      <End x={tx} y={ty} d={td} many={relation.cardinality === "many-to-many"} optional={relation.optional} color={color} />
       <path d={path} fill="none" stroke="transparent" strokeWidth={interactionWidth ?? 14} className="react-flow__edge-interaction" />
     </g>
   );

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { indexSnapshot, schemaColor } from "@/shared/derive";
 import { formatBytes, formatCompact, plural } from "@/shared/format";
 import type { DatabaseSnapshot, TableMeta } from "@/shared/metadata";
+import { capital, termsFor } from "@/shared/terms";
 
 export type Metric = "size" | "rows";
 type Segment = { key: string; table: TableMeta | null; label: string; value: number; folded: number; x0: number; x1: number };
@@ -74,10 +75,10 @@ function blockPath(band: Band, seg: Segment, index: number, last: boolean, botto
   return `M${points.join("L")}Z`;
 }
 
-const text = (metric: Metric, value: number) => (metric === "size" ? formatBytes(value) : `${formatCompact(value)} rows`);
-
 export function CrossSection({ snapshot, connectionId, metric }: { snapshot: DatabaseSnapshot; connectionId: string; metric: Metric }) {
   const router = useRouter();
+  const words = termsFor(snapshot.engine);
+  const text = (metric: Metric, value: number) => (metric === "size" ? formatBytes(value) : `${formatCompact(value)} ${words.rows}`);
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<{ seg: Segment; band: Band; x: number; y: number } | null>(null);
@@ -109,7 +110,7 @@ export function CrossSection({ snapshot, connectionId, metric }: { snapshot: Dat
       </div>
       <div ref={frame} className="relative" style={{ height: height + 6 }} onMouseLeave={() => setHover(null)}>
         {width > 0 && (
-          <svg width={width} height={height + 6} className="block overflow-hidden rounded-b-md" role="group" aria-label={`Tables by ${metric === "size" ? "size on disk" : "row count"}, one layer per schema`}>
+          <svg width={width} height={height + 6} className="block overflow-hidden rounded-b-md" role="group" aria-label={`${capital(words.tables)} by ${metric === "size" ? "size on disk" : `number of ${words.rows}`}${words.schema === "schema" ? ", one layer per schema" : ""}`}>
             {bands.map((band, i) => (
               <g key={band.schema} className="stratum" style={{ animationDelay: `${i * 90}ms` }}>
                 {band.segments.map((seg, k) => {
@@ -120,7 +121,7 @@ export function CrossSection({ snapshot, connectionId, metric }: { snapshot: Dat
                   const mix = on ? 58 : linked ? 44 : hover ? 15 : 28 - Math.min(k, 5) * 1.6;
                   return (
                     <a key={seg.key} href={href(seg, band)} className="outline-none [&:focus-visible>path]:stroke-verdigris"
-                      aria-label={seg.table ? `${seg.table.id}, ${text(metric, seg.value)}` : `${seg.folded} smaller tables in ${band.schema}`}
+                      aria-label={seg.table ? `${seg.table.id}, ${text(metric, seg.value)}` : `${seg.folded} smaller ${words.tables} in ${band.schema}`}
                       onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); router.push(href(seg, band)); }}
                       onMouseMove={(e) => point(e, seg, band)} onFocus={() => setHover({ seg, band, x: (seg.x0 + seg.x1) / 2, y: band.y0 + 8 })} onBlur={() => setHover(null)}>
                       <path d={blockPath(band, seg, i, k === band.segments.length - 1, i === bands.length - 1)} strokeWidth={2} stroke="transparent"
@@ -140,11 +141,11 @@ export function CrossSection({ snapshot, connectionId, metric }: { snapshot: Dat
         )}
         {hover && (
           <div role="status" className="pointer-events-none absolute z-10 w-52 rounded-lg bg-raised p-2.5 shadow-pop" style={{ left: Math.min(Math.max(hover.x + 14, 0), Math.max(0, width - 212)), top: hover.y > height * 0.55 ? hover.y - 86 : hover.y + 16 }}>
-            <p className="truncate text-sm font-medium">{hover.seg.table?.name ?? plural(hover.seg.folded, "smaller table")}</p>
+            <p className="truncate text-sm font-medium">{hover.seg.table?.name ?? plural(hover.seg.folded, `smaller ${words.table}`)}</p>
             <p className="tnum text-xs text-ink-2">
-              {hover.seg.table ? [hover.seg.table.rowEstimate !== null && `~${formatCompact(hover.seg.table.rowEstimate)} rows`, hover.seg.table.sizeBytes !== null && formatBytes(hover.seg.table.sizeBytes)].filter(Boolean).join(", ") : text(metric, hover.seg.value)}
+              {hover.seg.table ? [hover.seg.table.rowEstimate !== null && `~${formatCompact(hover.seg.table.rowEstimate)} ${words.rows}`, hover.seg.table.sizeBytes !== null && formatBytes(hover.seg.table.sizeBytes)].filter(Boolean).join(", ") : text(metric, hover.seg.value)}
             </p>
-            {hover.seg.table && <p className="mt-0.5 text-xs text-ink-3">{near?.size ? `Connected to ${plural(near.size, "table")}` : "No connections"}</p>}
+            {hover.seg.table && <p className="mt-0.5 text-xs text-ink-3">{near?.size ? `Connected to ${plural(near.size, words.table)}` : "No connections"}</p>}
           </div>
         )}
       </div>

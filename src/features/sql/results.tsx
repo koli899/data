@@ -3,9 +3,10 @@ import { Ban, Braces, ChartColumn, Copy, Download, FileSpreadsheet, ShieldAlert,
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useTerms } from "@/components/db/terms";
 import { CellValue } from "@/components/grid/cell";
 import { DataGrid, type GridColumn, type Selection } from "@/components/grid/data-grid";
-import { JsonView } from "@/components/grid/json-view";
+import { JsonView, showsAsJson } from "@/components/grid/json-view";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
 import { Badge, CopyButton, EmptyState } from "@/components/ui/feedback";
@@ -20,11 +21,12 @@ import { EMPTY_LAYOUT, type GridLayout } from "@/stores/grid";
 import type { Run } from "@/stores/sql";
 
 export function Results({ run, name, connectionId, onCancel, onReveal }: { run: Run | undefined; name: string; connectionId: string; onCancel: () => void; onReveal: (line: number, column: number) => void }) {
+  const words = useTerms();
   if (!run) return <EmptyState className="h-full py-6" icon={<SquareTerminal />} title="Results appear here"><span className="inline-flex items-center gap-1.5 pointer-coarse:hidden">Press <Kbd keys={["mod", "↵"]} /> to run the statement at the cursor.</span><span className="hidden pointer-coarse:inline">Run uses the statement at the cursor.</span></EmptyState>;
   if (run.status === "running") return <Running startedAt={run.startedAt} onCancel={onCancel} />;
   if (run.status === "failed") {
     const f = run.failure;
-    if (f.code === "cancelled") return <EmptyState className="h-full py-6" icon={<Ban />} title="Query cancelled">Nothing was changed.</EmptyState>;
+    if (f.code === "cancelled") return <EmptyState className="h-full py-6" icon={<Ban />} title="Query cancelled">{f.message.replace(/^Query cancelled\.\s*/, "") || "Nothing was changed."}</EmptyState>;
     return (
       <div role="alert" className="h-full overflow-auto p-4 md:p-5">
         <div className="max-w-3xl border-l-2 border-danger pl-4">
@@ -44,7 +46,7 @@ export function Results({ run, name, connectionId, onCancel, onReveal }: { run: 
   const { result } = run;
   if (isTextPlan(result)) return <Plan rows={result.rows} ms={result.durationMs} />;
   if (!result.columns.length) {
-    return <EmptyState className="h-full py-6" title={`${result.command} finished`}>{result.affected !== null && `${plural(result.affected, "row")} affected. `}Took {formatDuration(result.durationMs)}.</EmptyState>;
+    return <EmptyState className="h-full py-6" title={`${result.command} finished`}>{result.affected !== null && `${plural(result.affected, words.row, words.rows)} affected. `}Took {formatDuration(result.durationMs)}.</EmptyState>;
   }
   return <Rows key={run.sql + result.durationMs} run={run} name={name} connectionId={connectionId} />;
 }
@@ -73,8 +75,8 @@ function Plan({ rows, ms }: { rows: (string | null)[][]; ms: number }) {
       <pre className="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs leading-5">
         {text.split("\n").map((line, i) => {
           // Indentation and costs recede so the shape of the plan stands out.
-          const m = /^(\s*(?:->\s*)?)(.*?)(\s*\(cost=.*)?$/.exec(line)!;
-          return <div key={i}><span className="text-ink-3">{m[1]}</span><span className={/Seq Scan|Table scan|^SCAN /.test(m[2]) ? "text-copper" : undefined}>{m[2]}</span><span className="text-ink-3">{m[3]}</span></div>;
+          const m = /^(\s*(?:->\s*)?)(.*?)(\s*\(cost=.*|\s{2}\(returned .*)?$/.exec(line)!;
+          return <div key={i}><span className="text-ink-3">{m[1]}</span><span className={/Seq Scan|Table scan|^SCAN |^COLLSCAN/.test(m[2]) ? "text-copper" : undefined}>{m[2]}</span><span className="text-ink-3">{m[3]}</span></div>;
         })}
       </pre>
     </div>
@@ -83,6 +85,7 @@ function Plan({ rows, ms }: { rows: (string | null)[][]; ms: number }) {
 
 function Rows({ run, name, connectionId }: { run: Extract<Run, { status: "done" }>; name: string; connectionId: string }) {
   const { result } = run;
+  const words = useTerms();
   const [layout, setLayout] = useState<GridLayout>(EMPTY_LAYOUT);
   const [sort, setSort] = useState<Sort[]>([]);
   const [selection, setSelection] = useState<Selection>({});
@@ -104,12 +107,13 @@ function Rows({ run, name, connectionId }: { run: Extract<Run, { status: "done" 
   const picked = Object.keys(selection).map(Number).sort((a, b) => a - b);
   const chosen = picked.length ? picked.map((i) => rows[i]) : rows;
   const file = safeName(name);
-  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.success(`${plural(chosen.length, "row")} copied`), () => toast.error("The browser blocked copying"));
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.success(`${plural(chosen.length, words.row, words.rows)} copied`), () => toast.error("The browser blocked copying"));
   const open = cell ? { column: result.columns[cell.column], value: rows[cell.row][cell.column] } : null;
   return (
     <div className="flex h-full flex-col">
       <Bar>
-        <span className="tnum font-medium text-ink">{plural(rows.length, "row")}</span>
+        <span className="tnum font-medium text-ink">{plural(rows.length, words.row, words.rows)}</span>
+        {result.affected !== null && result.affected !== rows.length && <Badge>{plural(result.affected, words.row, words.rows)} affected</Badge>}
         {result.limited && <Badge tone="warn">First {formatNumber(rows.length)} only</Badge>}
         <span className="tnum">{formatDuration(result.durationMs)}</span>
         {picked.length > 0 && <button type="button" className="tnum hover:text-ink hover:underline" onClick={() => setSelection({})}>{picked.length} selected, clear</button>}
@@ -133,13 +137,13 @@ function Rows({ run, name, connectionId }: { run: Extract<Run, { status: "done" 
       </Bar>
       <div className="min-h-0 flex-1">
         <DataGrid label="Query results" columns={columns} rows={rows} layout={layout} onLayout={setLayout} sort={sort} onSort={(column, direction) => setSort(direction ? [{ column, desc: direction === "desc" }] : [])}
-          selection={selection} onSelection={setSelection} onOpenCell={(row, column) => setCell({ row, column })} empty={<EmptyState title="No rows">The query ran, and nothing matched.</EmptyState>} />
+          selection={selection} onSelection={setSelection} onOpenCell={(row, column) => setCell({ row, column })} empty={<EmptyState title={`No ${words.rows}`}>The query ran, and nothing matched.</EmptyState>} />
       </div>
       <Sheet open={open !== null} onOpenChange={() => setCell(null)} title={open?.column.name ?? "Value"}>
         {open && (
           <div className="p-4">
             <div className="mb-3 flex items-center justify-between"><span className="font-mono text-xs text-ink-3">{open.column.type}</span>{open.value !== null && <CopyButton value={open.value} label="Copy value" showLabel />}</div>
-            {open.column.family === "json" && open.value !== null ? <JsonView text={open.value} /> : <div className="text-sm"><CellValue value={open.value} family={open.column.family} wrap /></div>}
+            {showsAsJson(open.column.family, open.value) ? <JsonView text={open.value} /> : <div className="text-sm"><CellValue value={open.value} family={open.column.family} wrap /></div>}
           </div>
         )}
       </Sheet>

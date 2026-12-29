@@ -23,7 +23,7 @@ export function SettingsPage({ user }: { user: { name: string; email: string } }
   return (
     <Page title="Settings" className="max-w-3xl">
       <Section title="Appearance" note="Applies to this browser."><Appearance /></Section>
-      <Section title="SQL Playground" note="Used for every new run."><QueryDefaults /></Section>
+      <Section title="Playground" note="Used for every new run."><QueryDefaults /></Section>
       <Section title="Profile" note="Your name is shown only to you."><Profile user={user} /></Section>
       <Section title="Password" note="Changing it signs out your other devices."><Password /></Section>
       <Section title="Devices" note="Where you're signed in."><Sessions /></Section>

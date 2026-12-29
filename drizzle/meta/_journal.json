@@ -8,6 +8,13 @@
       "when": 1798452958476,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798520733482,
+      "tag": "0001_mongodb_auth_source",
+      "breakpoints": true
     }
   ]
 }

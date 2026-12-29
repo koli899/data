@@ -15,19 +15,22 @@ export const FILTER_OPS = {
 } as const;
 export type FilterOp = keyof typeof FILTER_OPS;
 
+/** The longest name a column or table can have. MongoDB's are paths, so they can be longer than those of SQL databases. */
+const NAME = 255;
+
 export const filterSchema = z.object({
-  column: z.string().min(1).max(128),
+  column: z.string().min(1).max(NAME),
   op: z.enum(Object.keys(FILTER_OPS) as [FilterOp, ...FilterOp[]]),
   value: z.string().max(2000).default(""),
 });
 export type Filter = z.infer<typeof filterSchema>;
 
-export const sortSchema = z.object({ column: z.string().min(1).max(128), desc: z.boolean() });
+export const sortSchema = z.object({ column: z.string().min(1).max(NAME), desc: z.boolean() });
 export type Sort = z.infer<typeof sortSchema>;
 
 export const PAGE_SIZES = [50, 100, 250, 500] as const;
 
-const target = { schema: z.string().min(1).max(128), table: z.string().min(1).max(128) };
+const target = { schema: z.string().min(1).max(NAME), table: z.string().min(1).max(NAME) };
 const conditions = { filters: z.array(filterSchema).max(20).default([]), search: z.string().max(200).default("") };
 
 export const browseRequest = z.object({
@@ -53,7 +56,7 @@ export const exportRequest = z.object({
   ...conditions,
   sort: z.array(sortSchema).max(4).default([]),
   format: z.enum(["csv", "json"]),
-  columns: z.array(z.string().max(128)).max(1600).optional(),
+  columns: z.array(z.string().max(NAME)).max(1600).optional(),
 });
 export type ExportSpec = z.output<typeof exportRequest>;
 

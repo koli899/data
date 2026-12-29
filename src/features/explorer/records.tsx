@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { SqlCode } from "@/components/db/sql-code";
+import { useTerms } from "@/components/db/terms";
 import { DataGrid, type GridColumn, type Selection } from "@/components/grid/data-grid";
 import { Button } from "@/components/ui/button";
 import { CopyButton, EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
@@ -20,6 +21,7 @@ import { indexSnapshot } from "@/shared/derive";
 import { formatDuration, formatNumber } from "@/shared/format";
 import type { DatabaseSnapshot, TableMeta } from "@/shared/metadata";
 import { toCsv, toJson } from "@/shared/serialize";
+import { capital } from "@/shared/terms";
 import { EMPTY_LAYOUT, useGridLayouts } from "@/stores/grid";
 import { FilterBar } from "./filters";
 import { Inspector, referenceOf, rowKey, type Inspect } from "./inspector";
@@ -38,7 +40,9 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
   const client = useQueryClient();
   const phone = useIsPhone();
   const [params, setParams] = useUrlState();
-  const columnsKnown = useMemo(() => new Set(table.columns.map((c) => c.name)), [table]);
+  const words = useTerms(), mongo = snapshot.engine === "mongodb";
+  // A MongoDB document can have fields that no sampled one had, and the server checks every name anyway.
+  const columnsKnown = useMemo(() => ({ has: (name: string) => mongo || table.columns.some((c) => c.name === name) }), [table, mongo]);
   const f = params.get("f"), s = params.get("s");
   const filters = useMemo(() => parseList<Filter>(filterSchema, f).filter((x) => columnsKnown.has(x.column)), [f, columnsKnown]);
   const sort = useMemo(() => parseList<Sort>(sortSchema, s).filter((x) => columnsKnown.has(x.column)), [s, columnsKnown]);
@@ -87,10 +91,16 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
 
   const { foreignKeys } = indexSnapshot(snapshot);
   const fks = foreignKeys.get(table.id);
-  const columns = useMemo<GridColumn[]>(() => table.columns.map((c) => ({
-    id: c.name, name: c.name, type: c.type, family: c.family, note: c.comment ?? undefined,
-    key: table.primaryKey.includes(c.name) ? "primary" : fks?.has(c.name) ? "foreign" : undefined,
-  })), [table, fks]);
+  // In MongoDB the documents on the page decide which columns there are. Everywhere else it's the table.
+  const found = mongo ? data?.columns : undefined;
+  const columns = useMemo<GridColumn[]>(() => {
+    const known = new Map(table.columns.map((c) => [c.name, c]));
+    return (found ?? table.columns.filter((c) => !c.nested)).map((c) => ({
+      id: c.name, name: c.name, type: c.type, family: c.family, note: known.get(c.name)?.comment ?? undefined,
+      // A list of references has no single place to go to. Those open from the document itself.
+      key: table.primaryKey.includes(c.name) ? "primary" : fks?.has(c.name) && !known.get(c.name)?.lists ? "foreign" : undefined,
+    }));
+  }, [table, fks, found]);
 
   const onSort = (column: string, direction: "asc" | "desc" | null, additive: boolean) => {
     const rest = additive ? sort.filter((x) => x.column !== column) : [];
@@ -131,12 +141,12 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
   const startExport = (format: "csv" | "json") => {
     const a = Object.assign(document.createElement("a"), { href: exportUrl(format), download: "" });
     a.click();
-    toast.success(`Exporting ${filtered ? "matching rows" : "the table"} as ${format.toUpperCase()}`, { description: "The file streams to your downloads folder." });
+    toast.success(`Exporting ${filtered ? `matching ${words.rows}` : `the ${words.table}`} as ${format.toUpperCase()}`, { description: "The file streams to your downloads folder." });
   };
   const copyRows = (format: "csv" | "json") => {
     const rows = picked.map((i) => data!.rows[i]);
     navigator.clipboard.writeText(format === "csv" ? toCsv(data!.columns, rows) : toJson(data!.columns, rows))
-      .then(() => toast.success(`${rows.length} ${rows.length === 1 ? "row" : "rows"} copied as ${format.toUpperCase()}`), () => toast.error("The browser blocked copying"));
+      .then(() => toast.success(`${rows.length} ${rows.length === 1 ? words.row : words.rows} copied as ${format.toUpperCase()}`), () => toast.error("The browser blocked copying"));
   };
 
   return (
@@ -144,11 +154,11 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-2 py-1.5 md:px-3">
         <div className="relative w-full sm:w-52">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
-          <input value={searchText} onChange={(e) => setSearchText(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setSearchText("")} placeholder="Search all columns" aria-label="Search all columns"
+          <input value={searchText} onChange={(e) => setSearchText(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setSearchText("")} placeholder={`Search all ${words.columns}`} aria-label={`Search all ${words.columns}`}
             className="h-7 w-full rounded-md bg-hover pl-7 pr-7 text-xs outline-none placeholder:text-ink-3 focus:bg-raised focus:ring-1 focus:ring-line-strong pointer-coarse:h-10" />
           {searchText && <button type="button" aria-label="Clear search" onClick={() => setSearchText("")} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-ink-3 hover:text-ink"><X className="size-3.5" /></button>}
         </div>
-        <FilterBar table={table} filters={filters} onChange={setFilters} draft={draft} onDraft={setDraft} />
+        <FilterBar engine={snapshot.engine} table={table} filters={filters} onChange={setFilters} draft={draft} onDraft={setDraft} />
         <div className="ml-auto flex items-center gap-0.5">
           {picked.length > 0 && (
             <Menu>
@@ -161,13 +171,13 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
               </MenuContent>
             </Menu>
           )}
-          <Tooltip label="Reload rows">
-            <Button variant="ghost" size="icon-sm" aria-label="Reload rows" onClick={() => void client.invalidateQueries({ queryKey: keys.browse(connectionId) })}><RefreshCw className={cn(query.isFetching && "animate-spin")} /></Button>
+          <Tooltip label={`Reload ${words.rows}`}>
+            <Button variant="ghost" size="icon-sm" aria-label={`Reload ${words.rows}`} onClick={() => void client.invalidateQueries({ queryKey: keys.browse(connectionId) })}><RefreshCw className={cn(query.isFetching && "animate-spin")} /></Button>
           </Tooltip>
           <Menu>
-            <Tooltip label="Columns"><MenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Choose columns" className="relative"><Columns3 />{layout.hidden.length > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-verdigris" />}</Button></MenuTrigger></Tooltip>
+            <Tooltip label={capital(words.columns)}><MenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`Choose ${words.columns}`} className="relative"><Columns3 />{layout.hidden.length > 0 && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-verdigris" />}</Button></MenuTrigger></Tooltip>
             <MenuContent align="end" className="max-h-96 w-60">
-              <MenuLabel>Shown columns</MenuLabel>
+              <MenuLabel>Shown {words.columns}</MenuLabel>
               {columns.map((c) => {
                 const on = !layout.hidden.includes(c.id);
                 return <MenuCheckItem key={c.id} checked={on} disabled={on && layout.hidden.length === columns.length - 1} onCheckedChange={() => setLayout(layoutKey, { ...layout, hidden: on ? [...layout.hidden, c.id] : layout.hidden.filter((h) => h !== c.id) })}><span className="truncate">{c.name}</span></MenuCheckItem>;
@@ -178,9 +188,9 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
           </Menu>
           {data && (
             <Popover>
-              <Tooltip label="View as SQL"><PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="View as SQL"><Code /></Button></PopoverTrigger></Tooltip>
+              <Tooltip label={`View as ${words.query}`}><PopoverTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`View as ${words.query}`}><Code /></Button></PopoverTrigger></Tooltip>
               <PopoverContent align="end" className="w-[min(28rem,calc(100vw-1rem))]">
-                <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">This view as SQL</h3><CopyButton value={data.sql} showLabel /></div>
+                <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">This view as {mongo ? "a query" : "SQL"}</h3><CopyButton value={data.sql} showLabel /></div>
                 <SqlCode sql={data.sql} className="max-h-64 rounded-md bg-canvas p-3" />
               </PopoverContent>
             </Popover>
@@ -188,7 +198,7 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
           <Menu>
             <Tooltip label="Export"><MenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Export"><Download /></Button></MenuTrigger></Tooltip>
             <MenuContent align="end" className="w-64">
-              <MenuLabel>{filtered ? "Exports every matching row" : "Exports the whole table"}, up to 1 million</MenuLabel>
+              <MenuLabel>{filtered ? `Exports every matching ${words.row}` : `Exports the whole ${words.table}`}, up to 1 million</MenuLabel>
               <MenuItem onSelect={() => startExport("csv")}>Export as CSV</MenuItem>
               <MenuItem onSelect={() => startExport("json")}>Export as JSON</MenuItem>
             </MenuContent>
@@ -198,19 +208,19 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
 
       <div className="min-h-0 flex-1 [container-type:inline-size]">
         {query.isError && !data ? (
-          <ErrorState className="h-full" title="These rows couldn't be loaded" onRetry={() => void query.refetch()} retrying={query.isFetching} action={filtered && <Button onClick={clearAll}>Clear filters</Button>}>{errorMessage(query.error)}</ErrorState>
+          <ErrorState className="h-full" title={`These ${words.rows} couldn't be loaded`} onRetry={() => void query.refetch()} retrying={query.isFetching} action={filtered && <Button onClick={clearAll}>Clear filters</Button>}>{errorMessage(query.error)}</ErrorState>
         ) : !data ? <GridSkeleton /> : (
           <div className="flex h-full flex-col">
             {query.isError && <p role="alert" className="flex items-center gap-2 border-b border-line bg-danger-soft px-4 py-2 text-xs text-danger">{errorMessage(query.error)} <button type="button" onClick={clearAll} className="font-medium underline underline-offset-2">Clear filters</button></p>}
             <div className="min-h-0 flex-1">
               <DataGrid
-                label={`Rows in ${table.id}`} columns={columns} rows={data.rows} firstRow={from} stale={query.isPlaceholderData || query.isError}
+                label={`${capital(words.rows)} in ${table.id}`} columns={columns} rows={data.rows} firstRow={from} stale={query.isPlaceholderData || query.isError}
                 sort={sort} onSort={onSort} onFilter={setDraft} layout={layout} onLayout={(l) => setLayout(layoutKey, l)}
                 selection={phone ? undefined : selection} onSelection={phone ? undefined : setSelection} onOpenCell={openCell} onOpenRow={openRow} onFollow={follow}
                 empty={filtered
-                  ? <EmptyState icon={<Search />} title="No rows match" action={<Button onClick={clearAll}>Clear search and filters</Button>}>Try a broader search or remove a filter.</EmptyState>
-                  : page > 0 ? <EmptyState title="No rows on this page" action={<Button onClick={() => go(0)}>Go to the first page</Button>} />
-                  : <EmptyState title="This table is empty">Rows appear here as soon as something writes them.</EmptyState>}
+                  ? <EmptyState icon={<Search />} title={`No ${words.rows} match`} action={<Button onClick={clearAll}>Clear search and filters</Button>}>Try a broader search or remove a filter.</EmptyState>
+                  : page > 0 ? <EmptyState title={`No ${words.rows} on this page`} action={<Button onClick={() => go(0)}>Go to the first page</Button>} />
+                  : <EmptyState title={`This ${words.table} is empty`}>{capital(words.rows)} appear here as soon as something writes them.</EmptyState>}
               />
             </div>
           </div>
@@ -219,11 +229,11 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
 
       <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line bg-canvas px-2 text-xs text-ink-2 md:px-3">
         <p className="tnum min-w-0 truncate" aria-live="polite">
-          {data ? (data.rows.length ? <>{formatNumber(from)}–{formatNumber(to)}{total !== null && <> of {!count.data?.exact && "about "}{formatNumber(total)}</>}</> : "0 rows") : "Loading…"}
+          {data ? (data.rows.length ? <>{formatNumber(from)}–{formatNumber(to)}{total !== null && <> of {!count.data?.exact && "about "}{formatNumber(total)}</>}</> : `0 ${words.rows}`) : "Loading…"}
           {data && !query.isPlaceholderData && <span className="hidden text-ink-3 sm:inline"><span className="mx-1.5" aria-hidden>·</span>{formatDuration(data.durationMs)}</span>}
         </p>
         <div className="ml-auto flex items-center gap-1">
-          <Select aria-label="Rows per page" size="sm" className="mr-1 hidden w-28 sm:inline-flex" value={String(pageSize)} onValueChange={(n) => setParams({ n: n === "100" ? null : n, p: null })} options={PAGE_SIZES.map((n) => ({ value: String(n), label: `${n} rows` }))} />
+          <Select aria-label={`${capital(words.rows)} per page`} size="sm" className={cn("mr-1 hidden sm:inline-flex", mongo ? "w-36" : "w-28")} value={String(pageSize)} onValueChange={(n) => setParams({ n: n === "100" ? null : n, p: null })} options={PAGE_SIZES.map((n) => ({ value: String(n), label: `${n} ${words.rows}` }))} />
           <Button variant="ghost" size="icon-sm" aria-label="Previous page" disabled={page === 0} onClick={() => go(page - 1)}><ChevronLeft /></Button>
           <PageInput page={page} last={lastPage} onGo={go} />
           <Button variant="ghost" size="icon-sm" aria-label="Next page" disabled={!data?.hasMore || query.isPlaceholderData} onClick={() => go(page + 1)}><ChevronRight /></Button>

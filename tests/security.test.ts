@@ -58,7 +58,7 @@ it("limits bursts per subject", () => {
 });
 
 it("never puts a secret in the public shape", () => {
-  const row = { id: "1", userId: "u", name: "n", engine: "postgres", host: "h", port: 1, database: "d", username: "u", secret: "SEALED", hasCa: false, sslMode: "require", color: 1, allowWrites: true, isSample: false, createdAt: new Date(), lastConnectedAt: null };
+  const row = { id: "1", userId: "u", name: "n", engine: "postgres", host: "h", port: 1, database: "d", username: "u", authSource: null, secret: "SEALED", hasCa: false, sslMode: "require", color: 1, allowWrites: true, isSample: false, createdAt: new Date(), lastConnectedAt: null };
   const json = JSON.stringify(toDto(row));
   expect(json).not.toContain("SEALED");
   expect(json).not.toMatch(/password|secret|userId/);

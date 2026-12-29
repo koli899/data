@@ -17,7 +17,9 @@ import { useDebounced } from "@/lib/hooks";
 import { useConnections } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { formatDuration, formatRelative, plural } from "@/shared/format";
+import type { ConnectionDto } from "@/shared/connection";
 import type { HistoryEntry } from "@/shared/query";
+import { termsFor } from "@/shared/terms";
 
 const LIMIT = 200;
 const heading = (iso: string) => {
@@ -46,19 +48,19 @@ export function HistoryPage() {
   const groups = [...Map.groupBy(list.data ?? [], (h) => heading(h.createdAt))];
   const name = connections.find((c) => c.id === connection)?.name;
   return (
-    <Page title="Query History" description="Everything run from the SQL Playground, newest first." className="max-w-4xl"
+    <Page title="Query History" description="Everything run from the playground, newest first." className="max-w-4xl"
       actions={<Button variant="ghost" size="sm" disabled={!list.data?.length} onClick={() => setClearing(true)}><Trash2 /> Clear history</Button>}>
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 basis-56"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" /><Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search SQL" aria-label="Search SQL" className="pl-8" /></div>
+        <div className="relative min-w-0 flex-1 basis-56"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" /><Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search queries" aria-label="Search queries" className="pl-8" /></div>
         <Select className="w-44" aria-label="Connection" value={connection} onValueChange={setConnection} options={[{ value: "all", label: "All connections" }, ...connections.map((c) => ({ value: c.id, label: c.name }))]} />
         <Segmented aria-label="Outcome" value={status} onValueChange={setStatus} items={[{ value: "all", label: "All" }, { value: "ok", label: "Succeeded" }, { value: "error", label: "Failed" }]} />
       </div>
       {list.isPending ? <div className="space-y-6">{["w-3/4", "w-1/2", "w-2/3", "w-3/5"].map((w) => <div key={w} className="space-y-2"><Skeleton className={cn("h-4", w)} /><Skeleton className="h-3 w-40" /></div>)}</div>
         : list.isError ? <ErrorState title="History didn't load" onRetry={() => void list.refetch()}>{errorMessage(list.error)}</ErrorState>
-        : !list.data.length ? <EmptyState icon={<History />} title={filtered ? "No query matches" : "No queries yet"}>{filtered ? "Try other words, or clear the filters." : "Run something in the SQL Playground and it will be listed here."}</EmptyState>
+        : !list.data.length ? <EmptyState icon={<History />} title={filtered ? "No query matches" : "No queries yet"}>{filtered ? "Try other words, or clear the filters." : "Run something in the playground and it will be listed here."}</EmptyState>
         : <div className={cn("space-y-8 transition-opacity", list.isPlaceholderData && "opacity-60")}>
             {groups.map(([day, entries]) => (
-              <section key={day}><h2 className="mb-1 text-xs font-medium text-ink-3">{day}</h2><ul className="divide-y divide-line border-y border-line">{entries.map((h) => <Entry key={h.id} entry={h} live={connections.some((c) => c.id === h.connectionId)} />)}</ul></section>
+              <section key={day}><h2 className="mb-1 text-xs font-medium text-ink-3">{day}</h2><ul className="divide-y divide-line border-y border-line">{entries.map((h) => <Entry key={h.id} entry={h} connection={connections.find((c) => c.id === h.connectionId)} />)}</ul></section>
             ))}
             {list.data.length === LIMIT && <p className="text-center text-xs text-ink-3">Showing the latest {LIMIT}. Search to find older ones.</p>}
           </div>}
@@ -67,7 +69,8 @@ export function HistoryPage() {
   );
 }
 
-function Entry({ entry: h, live }: { entry: HistoryEntry; live: boolean }) {
+function Entry({ entry: h, connection }: { entry: HistoryEntry; connection: ConnectionDto | undefined }) {
+  const words = termsFor(connection?.engine), sql = words.query === "SQL";
   const [open, setOpen] = useState(false);
   return (
     <li>
@@ -76,7 +79,7 @@ function Entry({ entry: h, live }: { entry: HistoryEntry; live: boolean }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate font-mono text-xs leading-5">{h.sql.replace(/\s+/g, " ")}</span>
           <span className="tnum mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-ink-3">
-            <span className={cn("flex items-center gap-1.5", h.status === "error" && "text-danger")}><span aria-hidden className={cn("size-1.5 rounded-full", h.status === "ok" ? "bg-ok" : h.status === "error" ? "bg-danger" : "bg-ink-3")} />{h.status === "ok" ? (h.rowCount === null ? "Done" : plural(h.rowCount, "row")) : h.status === "error" ? "Failed" : "Cancelled"}</span>
+            <span className={cn("flex items-center gap-1.5", h.status === "error" && "text-danger")}><span aria-hidden className={cn("size-1.5 rounded-full", h.status === "ok" ? "bg-ok" : h.status === "error" ? "bg-danger" : "bg-ink-3")} />{h.status === "ok" ? (h.rowCount === null ? "Done" : plural(h.rowCount, words.row)) : h.status === "error" ? "Failed" : "Cancelled"}</span>
             <span>{formatDuration(h.durationMs)}</span><span className="truncate">{h.connectionName}</span><span title={new Date(h.createdAt).toLocaleString()}>{formatRelative(h.createdAt)}</span>
           </span>
         </span>
@@ -87,8 +90,8 @@ function Entry({ entry: h, live }: { entry: HistoryEntry; live: boolean }) {
           {h.error && <p className="mb-2 text-sm text-danger">{h.error}</p>}
           <SqlCode sql={h.sql} className="max-h-80 rounded-lg border border-line bg-canvas p-3.5" />
           <div className="mt-2 flex gap-2">
-            {live ? <Button asChild size="sm"><Link href={`/db/${h.connectionId}/sql?${new URLSearchParams({ new: "1", sql: h.sql })}`}><SquareTerminal /> Open in SQL Playground</Link></Button> : <span className="self-center text-xs text-ink-3">This connection was deleted.</span>}
-            <CopyButton value={h.sql} label="Copy SQL" showLabel />
+            {connection ? <Button asChild size="sm"><Link href={`/db/${h.connectionId}/sql?${new URLSearchParams({ new: "1", sql: h.sql })}`}><SquareTerminal /> Open in {sql ? "SQL Playground" : "Playground"}</Link></Button> : <span className="self-center text-xs text-ink-3">This connection was deleted.</span>}
+            <CopyButton value={h.sql} label={connection && !sql ? "Copy query" : "Copy SQL"} showLabel />
           </div>
         </div>
       )}
