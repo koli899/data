@@ -74,7 +74,7 @@ function Plan({ rows, ms }: { rows: (string | null)[][]; ms: number }) {
         {text.split("\n").map((line, i) => {
           // Indentation and costs recede so the shape of the plan stands out.
           const m = /^(\s*(?:->\s*)?)(.*?)(\s*\(cost=.*)?$/.exec(line)!;
-          return <div key={i}><span className="text-ink-3">{m[1]}</span><span className={/Seq Scan|Table scan/.test(m[2]) ? "text-copper" : undefined}>{m[2]}</span><span className="text-ink-3">{m[3]}</span></div>;
+          return <div key={i}><span className="text-ink-3">{m[1]}</span><span className={/Seq Scan|Table scan|^SCAN /.test(m[2]) ? "text-copper" : undefined}>{m[2]}</span><span className="text-ink-3">{m[3]}</span></div>;
         })}
       </pre>
     </div>

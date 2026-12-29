@@ -2,7 +2,7 @@
  * Engine-neutral description of a database. Adapters produce it, everything else
  * (explorer, diagrams, autocomplete, command palette) reads it.
  */
-export type TableKind = "table" | "partitioned" | "view" | "matview" | "foreign";
+export type TableKind = "table" | "partitioned" | "view" | "matview" | "foreign" | "virtual";
 
 export type TypeFamily = "text" | "number" | "boolean" | "datetime" | "json" | "uuid" | "enum" | "array" | "binary" | "other";
 
@@ -17,6 +17,8 @@ export type ColumnMeta = {
   identity: boolean;
   enumValues: string[] | null;
   comment: string | null;
+  /** SQLite keeps many dates as a count of seconds or milliseconds since 1970. */
+  epoch?: "s" | "ms";
 };
 
 export type IndexMeta = {

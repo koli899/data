@@ -1,32 +1,36 @@
 import { homeSchema, indexSnapshot } from "@/shared/derive";
 import { formatCompact, typeName } from "@/shared/format";
-import type { DatabaseSnapshot, TableMeta } from "@/shared/metadata";
+import { isView, type DatabaseSnapshot, type TableMeta } from "@/shared/metadata";
 import { dialectOf, qualified, quoteIdent, splitStatements, type Dialect } from "@/shared/sql";
 
 export type Suggestion = { label: string; insert: string; kind: "table" | "column" | "schema" | "keyword" | "function" | "join"; detail: string; rank: number };
 
-const phrases = (list: string) => list.split("|").flatMap((part) => (/^(LEFT|INNER|CROSS|FULL|GROUP|ORDER|UNION|IS|NULLS|PARTITION|INSERT|DELETE|CREATE|ALTER|SHOW|ON DUPLICATE) /.test(part) ? [part] : part.split(" ")));
+const phrases = (list: string) => list.split("|").flatMap((part) => (/^(LEFT|INNER|CROSS|FULL|GROUP|ORDER|UNION|IS|NULLS|PARTITION|INSERT|DELETE|CREATE|ALTER|SHOW|ON DUPLICATE|ON CONFLICT|EXPLAIN) /.test(part) ? [part] : part.split(" ")));
 const KEYWORDS: Record<Dialect, string[]> = {
   postgres: phrases("SELECT FROM WHERE JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|FULL JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE ILIKE EXISTS ASC DESC|NULLS LAST|OVER|PARTITION BY|VALUES|INSERT INTO|UPDATE SET|DELETE FROM|RETURNING EXPLAIN|CREATE TABLE|CREATE INDEX|ALTER TABLE|LATERAL FILTER"),
   mysql: phrases("SELECT FROM WHERE|JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE REGEXP EXISTS ASC DESC OVER|PARTITION BY|VALUES|INSERT INTO|ON DUPLICATE KEY UPDATE|UPDATE SET|DELETE FROM|REPLACE INTERVAL EXPLAIN DESCRIBE|SHOW TABLES|SHOW CREATE TABLE|CREATE TABLE|CREATE INDEX|ALTER TABLE"),
+  sqlite: phrases("SELECT FROM WHERE JOIN|LEFT JOIN|INNER JOIN|CROSS JOIN|FULL JOIN|ON|GROUP BY|ORDER BY|HAVING LIMIT OFFSET WITH AS DISTINCT|UNION ALL|UNION|CASE WHEN THEN ELSE END AND OR NOT NULL|IS NULL|IS NOT NULL|IN BETWEEN LIKE GLOB EXISTS ASC DESC|NULLS LAST|FILTER OVER|PARTITION BY|VALUES|INSERT INTO|ON CONFLICT DO UPDATE|UPDATE SET|DELETE FROM|RETURNING|EXPLAIN QUERY PLAN|PRAGMA|CREATE TABLE|CREATE INDEX|ALTER TABLE"),
 };
 const FUNCTIONS: Record<Dialect, string[]> = {
   postgres: "count sum avg min max coalesce nullif now date_trunc extract age to_char round floor ceil abs lower upper length substring trim concat string_agg array_agg jsonb_agg jsonb_build_object row_number rank dense_rank lag lead first_value percentile_cont generate_series greatest least cast".split(" "),
   mysql: "COUNT SUM AVG MIN MAX COALESCE IFNULL NULLIF IF NOW CURDATE DATE DATE_FORMAT DATE_ADD DATE_SUB DATEDIFF TIMESTAMPDIFF YEAR MONTH DAY HOUR EXTRACT UNIX_TIMESTAMP ROUND FLOOR CEIL ABS LOWER UPPER CHAR_LENGTH SUBSTRING TRIM CONCAT CONCAT_WS GROUP_CONCAT REPLACE JSON_EXTRACT JSON_OBJECT JSON_ARRAYAGG JSON_UNQUOTE ROW_NUMBER RANK DENSE_RANK LAG LEAD FIRST_VALUE GREATEST LEAST CAST".split(" "),
+  sqlite: "count sum avg min max total median group_concat coalesce ifnull nullif iif date time datetime julianday strftime unixepoch round floor ceil abs lower upper length substr trim replace instr printf typeof json_extract json_object json_group_array json_each row_number rank dense_rank lag lead first_value cast".split(" "),
 };
 
-const NAME = String.raw`(?:"(?:[^"]|"")+"|${"`"}(?:[^${"`"}]|${"``"})+${"`"}|[A-Za-z_][\w$]*)`;
-// Postgres folds bare names to lower case. MySQL keeps them as typed.
+// SQLite reads [names in brackets] too.
+const NAME = String.raw`(?:"(?:[^"]|"")+"|${"`"}(?:[^${"`"}]|${"``"})+${"`"}|\[[^\]]+\]|[A-Za-z_][\w$]*)`;
+// Postgres folds bare names to lower case. The others keep them as typed.
 const unquote = (s: string, dialect: Dialect) =>
-  s.startsWith('"') ? s.slice(1, -1).replaceAll('""', '"') : s.startsWith("`") ? s.slice(1, -1).replaceAll("``", "`") : dialect === "mysql" ? s : s.toLowerCase();
+  s.startsWith('"') ? s.slice(1, -1).replaceAll('""', '"') : s.startsWith("`") ? s.slice(1, -1).replaceAll("``", "`") : s.startsWith("[") ? s.slice(1, -1) : dialect === "postgres" ? s.toLowerCase() : s;
+// SQLite doesn't care about capitals in names, nor does MySQL on Windows and macOS, so neither does this.
+const sameName = (a: string, b: string, dialect: Dialect) => (dialect === "postgres" ? a === b : a.toLowerCase() === b.toLowerCase());
 // Words that can follow a table, so they are never its alias. Taking JOIN for one would hide the next table.
 const ALIAS = String.raw`(?!(?:on|using|where|join|left|right|inner|full|cross|natural|straight_join|group|order|limit|offset|having|union|intersect|except|set|select|values|as|lateral|returning|window|fetch|for|lock|partition|use|force|ignore|tablesample)\b)${NAME}`;
 const TABLE = String.raw`(${NAME}(?:\s*\.\s*${NAME})?)(?:\s+(?:as\s+)?(${ALIAS}))?`;
 
 function resolve(snapshot: DatabaseSnapshot, path: string[]): TableMeta | undefined {
   const [schema, name] = path.length > 1 ? path.slice(-2) : [null, path[0]];
-  // MySQL on Windows and macOS doesn't care about capitals in table names, so neither does this.
-  const same = dialectOf(snapshot.engine) === "mysql" ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase() : (a: string, b: string) => a === b;
+  const dialect = dialectOf(snapshot.engine), same = (a: string, b: string) => sameName(a, b, dialect);
   const hits = snapshot.tables.filter((t) => same(t.name, name) && (schema === null || same(t.schema, schema)));
   const home = homeSchema(snapshot);
   return hits.find((t) => t.schema === home) ?? hits[0];
@@ -57,7 +61,7 @@ const columnsOf = (table: TableMeta, dialect: Dialect, rank: number, prefix = ""
 
 const tableItem = (t: TableMeta, snapshot: DatabaseSnapshot, rank: number, bare = false): Suggestion => ({
   label: t.name, insert: bare || t.schema === homeSchema(snapshot) ? quoteIdent(t.name, dialectOf(snapshot.engine)) : qualified(t.schema, t.name, dialectOf(snapshot.engine)), kind: "table",
-  detail: `${t.schema}${t.rowEstimate !== null ? `, ${formatCompact(t.rowEstimate)} rows` : ""}`, rank,
+  detail: `${snapshot.engine !== "sqlite" ? t.schema : isView(t.kind) ? "View" : "Table"}${t.rowEstimate !== null ? `, ${formatCompact(t.rowEstimate)} rows` : ""}`, rank,
 });
 
 /** Suggestions for the cursor: what fits here first, everything else after. */
@@ -69,18 +73,18 @@ export function complete(snapshot: DatabaseSnapshot, sql: string, offset: number
   const scope = tablesInScope(snapshot, text);
   const ident = (s: string) => quoteIdent(s, dialect);
 
-  const dotted = new RegExp(String.raw`(${NAME})\s*\.\s*(?:["${"`"}]?[\w$]*)$`).exec(before);
+  const dotted = new RegExp(String.raw`(${NAME})\s*\.\s*(?:["${"`"}[]?[\w$]*)$`).exec(before);
   if (dotted) {
     const name = unquote(dotted[1], dialect);
-    const owner = scope.find((s) => s.alias === name)?.table;
+    const owner = scope.find((s) => sameName(s.alias, name, dialect))?.table;
     if (owner) return columnsOf(owner, dialect, 0);
-    const inSchema = snapshot.tables.filter((t) => t.schema === name);
+    const inSchema = snapshot.tables.filter((t) => sameName(t.schema, name, dialect));
     if (inSchema.length) return inSchema.map((t) => tableItem(t, snapshot, 0, true));
     const table = resolve(snapshot, [name]);
     return table ? columnsOf(table, dialect, 0) : [];
   }
 
-  const lead = before.replace(/["`]?[\w$]*$/, "");
+  const lead = before.replace(/["`[]?[\w$]*$/, "");
   const last = /\b(select|from|join|update|into|table|where|on|by|having|set|and|or|using|limit)\b(?![\s\S]*\b(?:select|from|join|update|into|table|where|on|by|having|set|and|or|using|limit)\b)/i.exec(lead)?.[1].toLowerCase();
   const wantsTable = last !== undefined && /^(from|join|update|into|table)$/.test(last) && /(?:\b(?:from|join|update|into|table)\s+|,\s*)$/i.test(lead);
   const items: Suggestion[] = [];
@@ -108,7 +112,8 @@ export function complete(snapshot: DatabaseSnapshot, sql: string, offset: number
     const near = new Set(last === "join" ? scope.flatMap((s) => [...(neighbours.get(s.table.id) ?? [])]) : []);
     return [
       ...snapshot.tables.map((t) => tableItem(t, snapshot, near.has(t.id) ? 0 : 1)),
-      ...snapshot.schemas.map((s): Suggestion => ({ label: s.name, insert: `${ident(s.name)}.`, kind: "schema", detail: dialect === "mysql" ? "Database" : "Schema", rank: 2 })),
+      // A SQLite file has only one.
+      ...(dialect === "sqlite" ? [] : snapshot.schemas).map((s): Suggestion => ({ label: s.name, insert: `${ident(s.name)}.`, kind: "schema", detail: dialect === "mysql" ? "Database" : "Schema", rank: 2 })),
     ];
   }
   const many = scope.length > 1;

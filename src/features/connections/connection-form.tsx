@@ -3,10 +3,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleCheck, CircleX, ShieldAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { z } from "zod";
+import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/controls";
 import { Badge } from "@/components/ui/feedback";
@@ -15,13 +15,23 @@ import { Select } from "@/components/ui/select";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CONNECTION_COLORS, CONNECTION_STATES, connectionInput, detectProvider, parseConnectionUrl, type ConnectionDto, type ConnectionReport } from "@/shared/connection";
+import { CONNECTION_COLORS, CONNECTION_STATES, connectionForm, detectProvider, isFile, NO_SERVER, parseConnectionUrl, type ConnectionDto, type ConnectionReport } from "@/shared/connection";
 import { ENGINES, engineInfo, WORKING_ENGINES } from "@/shared/engines";
 import { ConnectionPath, type PathState } from "./connection-path";
+import { FileField } from "./file-field";
 
-const formSchema = connectionInput.extend({ password: z.string().max(1024).optional() });
-type Values = z.input<typeof formSchema>;
-type Output = z.output<typeof formSchema>;
+type Values = z.input<typeof connectionForm>;
+type Output = z.output<typeof connectionForm>;
+
+const check = zodResolver(connectionForm);
+/** A file has no address. Whatever was typed there before stays in the form, but isn't checked or sent. */
+const resolver: typeof check = (values, context, options) => check(isFile(values.engine) ? { ...values, ...NO_SERVER, password: "", sslCa: undefined } : values, context, options);
+
+/** On a phone the buttons are pinned over the end of the form, which is where the answer appears. */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+const ABOVE_BUTTONS = "max-lg:scroll-mb-40";
+
+const withoutEnding = (file: string) => file.split("/").at(-1)!.replace(/(?!^)\.\w+$/, "").slice(0, 60);
 
 const SSL_OPTIONS = [
   { value: "prefer", label: "Prefer", hint: "Encrypt if offered" },
@@ -35,14 +45,15 @@ const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "pa
 export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; onDone: (connection: ConnectionDto) => void }) {
   const client = useQueryClient();
   const form = useForm<Values, unknown, Output>({
-    resolver: zodResolver(formSchema),
+    resolver,
     defaultValues: editing
       ? { ...editing, password: undefined, sslCa: undefined }
       : { name: "", engine: "postgres", host: "", port: 5432, database: "", username: "", password: "", sslMode: "prefer", color: 1, allowWrites: false },
   });
   const { errors } = form.formState;
   const [engine, host, database, sslMode, color] = useWatch({ control: form.control, name: ["engine", "host", "database", "sslMode", "color"] });
-  const provider = detectProvider(host ?? "");
+  const file = isFile(engine);
+  const provider = file ? null : detectProvider(host ?? "");
   const [url, setUrl] = useState("");
   const [urlNote, setUrlNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [advanced, setAdvanced] = useState(Boolean(editing && (editing.sslMode === "verify-full" || editing.allowWrites)));
@@ -75,6 +86,24 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   // Any change to the address makes an earlier result meaningless.
   const invalidate = () => { if (test.data || test.error) test.reset(); };
 
+  const chooseEngine = (id: ConnectionDto["engine"]) => {
+    const { defaultPort } = engineInfo(id);
+    // The name of a database isn't the name of a file.
+    if (isFile(id) !== isFile(form.getValues("engine"))) form.setValue("database", "");
+    form.setValue("engine", id, { shouldDirty: true });
+    if (defaultPort) form.setValue("port", defaultPort);
+    form.clearErrors();
+    invalidate();
+  };
+  const nameAfter = (name: string) => {
+    if (autoNamed.current) form.setValue("name", withoutEnding(name), { shouldValidate: Boolean(name) });
+    invalidate();
+  };
+  const pickFile = (name: string) => {
+    form.setValue("database", name, { shouldValidate: true, shouldDirty: true });
+    nameAfter(name);
+  };
+
   const applyUrl = (text: string) => {
     const parsed = parseConnectionUrl(text);
     if (!parsed) {
@@ -84,7 +113,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     }
     invalidate();
     const set = <K extends keyof Values>(name: K, value: Values[K]) => form.setValue(name, value as never, { shouldValidate: Boolean(value), shouldDirty: true });
-    set("engine", parsed.engine);
+    chooseEngine(parsed.engine);
     if (parsed.host) set("host", parsed.host);
     if (parsed.port) set("port", parsed.port);
     if (parsed.database) set("database", parsed.database);
@@ -92,6 +121,11 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     if (parsed.password) set("password", parsed.password);
     if (parsed.sslMode) set("sslMode", parsed.sslMode);
     else if (parsed.provider) set("sslMode", "require");
+    if (isFile(parsed.engine)) {
+      if (autoNamed.current) set("name", withoutEnding(parsed.database));
+      setUrl(`sqlite:${parsed.database}`);
+      return setUrlNote({ tone: "ok", text: "This is a SQLite file. The fields below are filled in." });
+    }
     if (autoNamed.current) set("name", parsed.provider ? `${parsed.provider} ${parsed.database}`.trim() : parsed.database || parsed.host);
     // Don't leave a readable password sitting in the URL box.
     setUrl(`${engineInfo(parsed.engine).schemes[0]}://${parsed.username}${parsed.password ? ":••••••" : ""}@${parsed.host}${parsed.port ? `:${parsed.port}` : ""}/${parsed.database}`);
@@ -115,6 +149,8 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   };
 
   const report = test.data;
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (test.data || test.isError) reveal(answer.current); }, [test.data, test.isError]);
   const path: PathState = test.isPending ? "testing" : report ? (report.state === "connected" ? "ok" : "failed") : test.isError ? "failed" : "idle";
   const reg = (name: keyof Values) => form.register(name, { onChange: (CONNECTION_FIELDS as readonly string[]).includes(name) ? invalidate : undefined });
   const supported = engineInfo(engine).available;
@@ -135,7 +171,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="radiogroup" aria-label="Database engine">
             {ENGINES.map((e) => (
               <button key={e.id} type="button" role="radio" aria-checked={engine === e.id} disabled={!e.available}
-                onClick={() => { form.setValue("engine", e.id); if (e.defaultPort) form.setValue("port", e.defaultPort); invalidate(); }}
+                onClick={() => chooseEngine(e.id)}
                 className={cn("flex h-9 items-center justify-between rounded-md border border-line px-2.5 text-sm transition-colors pointer-coarse:h-11", e.available ? "bg-raised hover:border-line-strong" : "text-ink-3", engine === e.id && "border-ink ring-1 ring-ink")}
               >
                 {e.label}{!e.available && <span className="text-2xs">Planned</span>}
@@ -143,20 +179,22 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
             ))}
           </div>
         </fieldset>
-        <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-          <Field label="Host" error={errors.host?.message} aside={provider && <Badge tone="verdigris">{provider}</Badge>}>{(p) => <Input {...p} {...reg("host")} placeholder="db.example.com" spellCheck={false} autoCapitalize="off" />}</Field>
-          <Field label="Port" error={errors.port?.message}>{(p) => <Input {...p} {...reg("port")} inputMode="numeric" className="tnum" />}</Field>
-        </div>
-        <Field label="Database" error={errors.database?.message}>{(p) => <Input {...p} {...reg("database")} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Username" error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
-          <Field label="Password" error={errors.password?.message}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing ? "Leave empty to keep it" : ""} />}</Field>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        {file ? <FileField value={database ?? ""} error={errors.database?.message} onPick={pickFile} onType={nameAfter} input={form.register("database")} /> : (<>
+          <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+            <Field label="Host" error={errors.host?.message} aside={provider && <Badge tone="verdigris">{provider}</Badge>}>{(p) => <Input {...p} {...reg("host")} placeholder="db.example.com" spellCheck={false} autoCapitalize="off" />}</Field>
+            <Field label="Port" error={errors.port?.message}>{(p) => <Input {...p} {...reg("port")} inputMode="numeric" className="tnum" />}</Field>
+          </div>
+          <Field label="Database" error={errors.database?.message}>{(p) => <Input {...p} {...reg("database")} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Username" error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
+            <Field label="Password" error={errors.password?.message}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing ? "Leave empty to keep it" : ""} />}</Field>
+          </div>
+        </>)}
+        <div className={cn("grid gap-3", !file && "sm:grid-cols-2")}>
           <Field label="Name" error={errors.name?.message}>{(p) => <Input {...p} {...form.register("name", { onChange: () => { autoNamed.current = false; } })} placeholder="Production" />}</Field>
-          <Field label="SSL" hint={SSL_OPTIONS.find((o) => o.value === sslMode)?.hint}>
+          {!file && <Field label="SSL" hint={SSL_OPTIONS.find((o) => o.value === sslMode)?.hint}>
             {(p) => <Controller control={form.control} name="sslMode" render={({ field }) => <Select id={p.id} value={field.value} onValueChange={(v) => { field.onChange(v); invalidate(); if (v === "verify-full") setAdvanced(true); }} options={SSL_OPTIONS.map(({ value, label }) => ({ value, label }))} />} />}
-          </Field>
+          </Field>}
         </div>
         <div>
           <button type="button" onClick={() => setAdvanced((a) => !a)} aria-expanded={advanced} className="flex items-center gap-1 rounded text-xs font-medium text-ink-2 hover:text-ink">
@@ -175,7 +213,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
                       ))}
                     </div>
                   </div>
-                  {sslMode === "verify-full" && (
+                  {!file && sslMode === "verify-full" && (
                     <Field label="CA certificate" hint={editing?.hasCa ? "A certificate is saved. Paste a new one to replace it." : "PEM format. Leave empty for a publicly trusted certificate."}>
                       {(p) => <Textarea {...p} {...reg("sslCa")} spellCheck={false} className="font-mono text-xs" placeholder="-----BEGIN CERTIFICATE-----" />}
                     </Field>
@@ -195,11 +233,11 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
       </div>
 
       <div className="flex flex-col gap-5 lg:border-l lg:border-line lg:pl-8">
-        <div className="hidden lg:block"><ConnectionPath state={path} host={host} database={database} encrypted={report?.encrypted ?? null} /></div>
-        <div aria-live="polite" className="empty:hidden">
+        <div className="hidden lg:block"><ConnectionPath state={path} file={file} host={host} database={database} encrypted={report?.encrypted ?? null} /></div>
+        <div ref={answer} aria-live="polite" className={cn("empty:hidden", ABOVE_BUTTONS)}>
           <AnimatePresence mode="wait" initial={false}>
             {(report || test.isError) && (
-              <motion.div key={report?.state ?? "error"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+              <motion.div key={report?.state ?? "error"} ref={reveal} className={ABOVE_BUTTONS} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
                 {report?.state === "connected" ? <Connected report={report} engine={engine} /> : (
                   <div className="rounded-lg bg-danger-soft p-3">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-danger"><CircleX className="size-4" /> {report ? CONNECTION_STATES[report.state].label : "Couldn't run the test"}</p>
@@ -207,7 +245,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
                     {report?.actual && engineInfo(report.actual).available && (
                       <Button size="sm" className="mt-3" onClick={() => switchTo(report.actual!)}>Use {engineInfo(report.actual).label}</Button>
                     )}
-                    {report && !["unsupported", "wrong_engine", "blocked"].includes(report.state) && (
+                    {report && !["unsupported", "wrong_engine", "blocked", "file_outside"].includes(report.state) && (
                       <button type="button" className="mt-2 text-xs font-medium underline underline-offset-4" onClick={form.handleSubmit((v) => save.mutate(v))}>Save without connecting</button>
                     )}
                   </div>
@@ -230,7 +268,7 @@ function Connected({ report, engine }: { report: ConnectionReport; engine: Conne
     <div className="flex flex-col gap-2.5">
       <div className="rounded-lg bg-ok-soft p-3">
         <p className="flex items-center gap-1.5 text-sm font-medium text-ok"><CircleCheck className="size-4" /> Connected</p>
-        <p className="tnum mt-1 text-xs text-ink-2">{engineInfo(engine).label} {report.version}, answered in {report.latencyMs} ms{report.encrypted ? ", encrypted" : ", not encrypted"}.</p>
+        <p className="tnum mt-1 text-xs text-ink-2">{engineInfo(engine).label} {report.version}, answered in {report.latencyMs} ms{report.encrypted === null ? "" : report.encrypted ? ", encrypted" : ", not encrypted"}.</p>
       </div>
       {report.canWrite && (
         <div className="rounded-lg bg-warn-soft p-3 text-xs text-ink-2">

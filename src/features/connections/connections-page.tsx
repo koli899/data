@@ -16,7 +16,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { api, errorMessage } from "@/lib/api";
 import { useUrlState } from "@/lib/hooks";
 import { keys, useConnections, useReconnect } from "@/lib/queries";
-import { CONNECTION_STATES, type ConnectionDto } from "@/shared/connection";
+import { CONNECTION_STATES, placeOf, type ConnectionDto } from "@/shared/connection";
 import { formatRelative } from "@/shared/format";
 import { ConnectionForm } from "./connection-form";
 
@@ -76,7 +76,7 @@ function Row({ connection: c, onEdit, onRemove }: { connection: ConnectionDto; o
           {c.isSample && <Badge>Sample</Badge>}
           {c.allowWrites && <Badge tone="warn">Writes on</Badge>}
         </div>
-        <p className="truncate text-xs text-ink-3">{c.isSample ? "A fictional coffee importer, built in" : <span className="font-mono">{c.username}@{c.host}:{c.port}/{c.database}</span>}</p>
+        <p className="truncate text-xs text-ink-3">{c.isSample ? "A fictional coffee importer, built in" : <span className="font-mono">{placeOf(c)}</span>}</p>
         {down && <p className="mt-1 text-xs text-ink-2 md:hidden">{message}</p>}
       </div>
       <div className="hidden w-56 shrink-0 md:block">

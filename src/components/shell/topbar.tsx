@@ -15,7 +15,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useActiveConnection } from "@/lib/hooks";
 import { useReconnect, useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CONNECTION_STATES, type ConnectionDto } from "@/shared/connection";
+import { CONNECTION_STATES, isFile, placeOf, type ConnectionDto } from "@/shared/connection";
 import { engineInfo } from "@/shared/engines";
 import { formatRelative } from "@/shared/format";
 import { useUi } from "@/stores/ui";
@@ -72,7 +72,7 @@ function ConnectionSwitcher({ connection, connections }: { connection?: Connecti
             <EngineChip engine={c.engine} color={c.color} />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{c.name}</span>
-              <span className="block truncate text-xs text-ink-3">{c.isSample ? "Built-in sample data" : `${c.host}/${c.database}`}</span>
+              <span className="block truncate text-xs text-ink-3">{c.isSample ? "Built-in sample data" : isFile(c.engine) ? c.database : `${c.host}/${c.database}`}</span>
             </span>
             {c.id === connection?.id && <Check className="!text-ink" />}
           </MenuItem>
@@ -100,7 +100,7 @@ function StatusPill({ connection }: { connection: ConnectionDto }) {
       </PopoverTrigger>
       <PopoverContent align="start">
         <p className="flex items-center gap-2 font-medium"><StatusDot state={shown} /> {label}</p>
-        <p className="mt-1 text-xs text-ink-2">{state === "connected" ? (connection.isSample ? "Built-in sample data, running inside Quarry." : `${connection.username}@${connection.host}:${connection.port}/${connection.database}`) : message}</p>
+        <p className="mt-1 text-xs text-ink-2">{state === "connected" ? (connection.isSample ? "Built-in sample data, running inside Quarry." : placeOf(connection)) : message}</p>
         <p className="mt-1 text-xs text-ink-2">{connection.allowWrites ? "Writes are allowed after confirmation." : "Read-only."}</p>
         <Button size="sm" className="mt-3 w-full" loading={reconnect.isPending}
           onClick={() => reconnect.mutate(connection.id, { onSuccess: (r) => (r.state === "connected" ? toast.success("Connected") : toast.error(r.message)), onError: (e) => toast.error(errorMessage(e)) })}>

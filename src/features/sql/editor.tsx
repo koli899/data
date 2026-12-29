@@ -17,7 +17,7 @@ export type EditorHandle = { statement: () => { text: string; start: number } | 
 /** The provider is registered once for the page and reads whichever schema is on screen. */
 let current: DatabaseSnapshot | null = null;
 const split = (sql: string) => splitStatements(sql, current ? dialectOf(current.engine) : "postgres");
-const LANGUAGE: Record<Dialect, string> = { postgres: "pgsql", mysql: "mysql" };
+const LANGUAGE: Record<Dialect, string> = { postgres: "pgsql", mysql: "mysql", sqlite: "sql" };
 let registered = false;
 
 /** Words Postgres doesn't reserve, so Monaco's grammar leaves them plain. They read as keywords all the same. */

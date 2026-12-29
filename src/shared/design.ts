@@ -1,6 +1,5 @@
 import type { DatabaseSnapshot, ReferentialAction, TableMeta } from "./metadata";
-import { indexSnapshot } from "./derive";
-import { dialectOf, qualified, quoteIdent, type Dialect } from "./sql";
+import { dialectOf, qualified, quoteIdent, SQLITE_SCHEMA, type Dialect } from "./sql";
 
 export type DraftColumn = { id: string; name: string; type: string; nullable: boolean; primary: boolean; unique: boolean; default: string; /** Already in the database, so it can't be edited here. */ existing?: boolean };
 export type DraftTable = { id: string; schema: string; name: string; x: number; y: number; columns: DraftColumn[]; existing?: boolean };
@@ -14,6 +13,7 @@ export const actionsFor = (dialect: Dialect) => (dialect === "mysql" ? ACTIONS.f
 const COMMON_TYPES: Record<Dialect, string[]> = {
   postgres: ["bigint", "integer", "uuid", "text", "varchar(255)", "boolean", "numeric(12,2)", "double precision", "date", "timestamptz", "jsonb", "text[]", "smallint", "bytea", "interval", "inet"],
   mysql: ["bigint unsigned", "int unsigned", "bigint", "int", "varchar(255)", "text", "tinyint(1)", "decimal(12,2)", "double", "date", "datetime", "timestamp", "json", "enum('a','b')", "char(36)", "binary(16)", "blob", "smallint"],
+  sqlite: ["INTEGER", "TEXT", "REAL", "NUMERIC", "BLOB", "BOOLEAN", "DATE", "DATETIME", "DECIMAL(12,2)", "VARCHAR(255)", "JSON"],
 };
 /** Types to suggest. MariaDB has a few of its own on top of those it shares with MySQL. */
 export function typesFor({ engine, version }: Pick<DatabaseSnapshot, "engine" | "version">): string[] {
@@ -22,20 +22,28 @@ export function typesFor({ engine, version }: Pick<DatabaseSnapshot, "engine" | 
   return [...types, ...(major > 10 || minor >= 7 ? ["uuid"] : []), "inet6"];
 }
 /** What a new column starts as. MySQL can't index text without a length, so it starts with a varchar. */
-export const FIRST_TYPE: Record<Dialect, string> = { postgres: "text", mysql: "varchar(255)" };
+export const FIRST_TYPE: Record<Dialect, string> = { postgres: "text", mysql: "varchar(255)", sqlite: "TEXT" };
 const newId = () => crypto.randomUUID();
 
 export const newColumn = (over: Partial<DraftColumn> = {}): DraftColumn => ({ id: newId(), name: "", type: "text", nullable: true, primary: false, unique: false, default: "", ...over });
 
+/** How a table usually starts in each database: a number that counts up, and the moment a row was made. */
+const FIRST_COLUMNS: Record<Dialect, { id: string; moment: string; now: string }> = {
+  postgres: { id: "bigint", moment: "timestamptz", now: "now()" },
+  mysql: { id: "bigint unsigned", moment: "datetime", now: "CURRENT_TIMESTAMP" },
+  sqlite: { id: "INTEGER", moment: "DATETIME", now: "CURRENT_TIMESTAMP" },
+};
+export const nowIn = (dialect: Dialect) => FIRST_COLUMNS[dialect].now;
+
 export function newTable(draft: Draft, schema: string, at: { x: number; y: number }, dialect: Dialect = "postgres"): DraftTable {
   let n = 1;
   while (draft.tables.some((t) => t.name === (n === 1 ? "new_table" : `new_table_${n}`))) n++;
-  const mysql = dialect === "mysql";
+  const first = FIRST_COLUMNS[dialect];
   return {
     id: newId(), schema, name: n === 1 ? "new_table" : `new_table_${n}`, ...at,
     columns: [
-      newColumn({ name: "id", type: mysql ? "bigint unsigned" : "bigint", nullable: false, primary: true }),
-      newColumn({ name: "created_at", type: mysql ? "datetime" : "timestamptz", nullable: false, default: mysql ? "CURRENT_TIMESTAMP" : "now()" }),
+      newColumn({ name: "id", type: first.id, nullable: false, primary: true }),
+      newColumn({ name: "created_at", type: first.moment, nullable: false, default: first.now }),
     ],
   };
 }
@@ -95,6 +103,7 @@ export type Problem = { tableId: string | null; text: string };
 const VALID_TYPE: Record<Dialect, RegExp> = {
   postgres: /^[\w\s(),."[\]]+$/,
   mysql: /^(?:[\w\s(),.]+|(?:enum|set)\s*\(\s*'(?:[^'\\;]|'')*'(?:\s*,\s*'(?:[^'\\;]|'')*')*\s*\))$/i,
+  sqlite: /^[a-z_][\w ]*(?:\(\s*\d+\s*(?:,\s*\d+\s*)?\))?$/i,
 };
 /** Types without a fixed size: MySQL can't make them a key or give them a plain default. */
 const LONG_TYPE = /^(tiny|medium|long)?(text|blob)\b|^json\b/i;
@@ -105,27 +114,60 @@ const keyType = (type: string) => {
   return /^(var)?char\b/.test(t) ? "text" : t.replace(/\s+/g, "");
 };
 
+/** Defaults SQLite takes as they are. Everything else goes in brackets. */
+const SQLITE_CONSTANT = /^(?:'(?:[^']|'')*'|[+-]?\d+(?:\.\d+)?|x'(?:[0-9a-f]{2})*'|null|true|false)$/i;
+const SQLITE_DEFAULT = /^(?:current_(?:timestamp|date|time)|\(.*\))$/i;
+
+/** What SQLite can't do to a table that already has rows, and what it calls the same name. */
+function checkSqlite(draft: Draft, snapshot: DatabaseSnapshot): Problem[] {
+  const out: Problem[] = [];
+  const pointing = new Map(draft.relations.filter((r) => !r.existing).map((r) => [r.sourceColumn, r]));
+  // Tables and indexes share their names.
+  const indexes = new Set(snapshot.tables.flatMap((t) => t.indexes.map((i) => i.name.toLowerCase())));
+  for (const t of draft.tables) {
+    const say = (text: string) => out.push({ tableId: t.id, text });
+    if (/^sqlite_/i.test(t.name)) say(`${t.name} can't be used: SQLite keeps names that start with sqlite_ for itself.`);
+    if (t.schema.trim() && t.schema !== SQLITE_SCHEMA) say(`${t.name} must be in the schema main, the only one in a SQLite file.`);
+    if (!t.existing && indexes.has(t.name.toLowerCase())) say(`An index is already named ${t.name}, and a table can't have the same name.`);
+    if (!t.existing) continue;
+    for (const c of t.columns) {
+      const label = `${t.name}.${c.name || "column"}`, value = c.default.trim(), relation = pointing.get(c.id);
+      if (c.existing) {
+        if (relation) say(`${label} is already in the database, and SQLite can't add a foreign key to it. Add a new column instead.`);
+      } else if (relation) {
+        if (!c.nullable || (value && !/^null$/i.test(value))) say(`${label} is a new foreign key on rows that are already there, so it has to start out empty: optional and without a default.`);
+      } else if (value && !SQLITE_CONSTANT.test(value)) say(`${label} is new, and SQLite fills the rows that are already there only with a fixed value. ${value} has to be worked out.`);
+      else if (!c.nullable && /^null$/i.test(value)) say(`${label} is new and required, so it needs a default for the rows that are already there.`);
+    }
+  }
+  return out;
+}
+
 export function checkDraft(draft: Draft, snapshot: DatabaseSnapshot): Problem[] {
   const out: Problem[] = [];
   const dialect = dialectOf(snapshot.engine);
-  const { tables: live } = indexSnapshot(snapshot);
+  // SQLite reads Orders and orders as one name, and has no other schema to tell people about.
+  const same = (name: string) => (dialect === "sqlite" ? name.toLowerCase() : name);
+  const called = (t: DraftTable) => (dialect === "sqlite" ? t.name : `${t.schema}.${t.name}`);
+  const live = new Set(snapshot.tables.map((t) => same(t.id)));
   const names = new Map<string, number>();
-  for (const t of draft.tables) names.set(`${t.schema}.${t.name}`, (names.get(`${t.schema}.${t.name}`) ?? 0) + 1);
+  const at = (t: DraftTable) => same(`${t.schema}.${t.name}`);
+  for (const t of draft.tables) names.set(at(t), (names.get(at(t)) ?? 0) + 1);
   for (const t of draft.tables) {
     const label = t.name || "A table";
     const say = (text: string) => out.push({ tableId: t.id, text });
     if (!t.name.trim()) say("A table has no name.");
     if (!t.schema.trim()) say(`${label} has no schema.`);
-    if (names.get(`${t.schema}.${t.name}`)! > 1) say(`Two tables are named ${t.schema}.${t.name}.`);
-    if (!t.existing && live.has(`${t.schema}.${t.name}`)) say(`${t.schema}.${t.name} already exists in the database.`);
+    if (names.get(at(t))! > 1) say(`Two tables are named ${called(t)}.`);
+    if (!t.existing && live.has(at(t))) say(`${called(t)} already exists in the database.`);
     if (!t.columns.length) say(`${label} has no columns.`);
     if (!t.existing && t.columns.length && !t.columns.some((c) => c.primary)) say(`${label} has no primary key.`);
     const seen = new Set<string>();
     for (const c of t.columns) {
       if (!c.name.trim()) say(`${label} has a column without a name.`);
-      else if (seen.has(c.name)) say(`${label} has two columns named ${c.name}.`);
-      seen.add(c.name);
-      if (!VALID_TYPE[dialect].test(c.type)) say(`${label}.${c.name || "column"} needs a valid type.`);
+      else if (seen.has(same(c.name))) say(`${label} has two columns named ${c.name}.`);
+      seen.add(same(c.name));
+      if (!c.existing && !VALID_TYPE[dialect].test(c.type.trim())) say(`${label}.${c.name || "column"} needs a valid type.`);
       if (dialect === "mysql" && !c.existing && (c.primary || c.unique) && LONG_TYPE.test(c.type.trim())) say(`${label}.${c.name || "column"} is ${c.type.trim()}, which can't be a key. Use a type with a length, such as varchar(255).`);
       if (/;|--|\/\*/.test(c.default)) say(`The default of ${label}.${c.name} can't contain ; or a comment.`);
       if (t.existing && !c.existing && !c.nullable && !c.default.trim()) say(`${label}.${c.name} is new and required, so it needs a default for the rows that are already there.`);
@@ -140,7 +182,7 @@ export function checkDraft(draft: Draft, snapshot: DatabaseSnapshot): Problem[] 
     if (dialect === "mysql" && keyType(from.c.type) !== keyType(to.c.type)) out.push({ tableId: from.t.id, text: `${from.t.name}.${from.c.name} is ${from.c.type}, but ${to.t.name}.${to.c.name} is ${to.c.type}. They must be the same type.` });
     if (r.onDelete === "SET NULL" && !from.c.nullable) out.push({ tableId: from.t.id, text: `${from.t.name}.${from.c.name} is required, so it can't be set to NULL when its ${to.t.name} row is deleted.` });
   }
-  return out;
+  return dialect === "sqlite" ? [...out, ...checkSqlite(draft, snapshot)] : out;
 }
 
 const PLAIN_DEFAULT = /^(?:'(?:[^'\\]|''|\\.)*'|[+-]?\d+(?:\.\d+)?|null|true|false|b'[01]+'|(?:current_timestamp|now|localtime|localtimestamp)(?:\(\d*\))?(?:\s+on\s+update\s+.+)?|\(.*\))$/i;
@@ -150,10 +192,57 @@ const mysqlDefault = (c: DraftColumn) => {
   return PLAIN_DEFAULT.test(value) && !(LONG_TYPE.test(c.type.trim()) && !/^(\(|null$)/i.test(value)) ? value : `(${value})`;
 };
 
+/**
+ * SQLite can't add a foreign key to a table later, so every key is written with its column. The table it
+ * points to may come later: SQLite only looks for it when rows are written.
+ */
+function sqliteSql(draft: Draft, snapshot: DatabaseSnapshot): string {
+  const out: string[] = [], after: string[] = [];
+  const ident = (name: string) => quoteIdent(name, "sqlite");
+  const tables = new Map(draft.tables.map((t) => [t.id, t]));
+  const taken = new Set([...draft.tables.map((t) => t.name), ...snapshot.tables.flatMap((t) => [t.name, ...t.indexes.map((i) => i.name)])].map((n) => n.toLowerCase()));
+  const index = (t: DraftTable, c: DraftColumn, unique: boolean) => {
+    const base = `${t.name}_${c.name}_${unique ? "key" : "idx"}`;
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}_${n}`;
+    taken.add(name.toLowerCase());
+    after.push(`CREATE ${unique ? "UNIQUE " : ""}INDEX ${ident(name)} ON ${ident(t.name)} (${ident(c.name)});`);
+  };
+  const define = (t: DraftTable, c: DraftColumn, soloKey: boolean) => {
+    const type = c.type.trim(), value = c.default.trim(), key = c.primary && soloKey;
+    const links = draft.relations.filter((r) => !r.existing && r.sourceColumn === c.id).flatMap((r) => {
+      const target = tables.get(r.target), to = target?.columns.find((x) => x.id === r.targetColumn);
+      return target && to ? [`REFERENCES ${ident(target.name)} (${ident(to.name)})${r.onDelete === "NO ACTION" ? "" : ` ON DELETE ${r.onDelete}`}`] : [];
+    });
+    if (links.length && !c.unique && t.columns.find((x) => x.primary)?.id !== c.id) index(t, c, false);
+    return [
+      // A single INTEGER key counts up by itself. Any other key accepts NULL unless told not to.
+      ident(c.name), type, (c.primary ? !(key && /^integer$/i.test(type)) : !c.nullable) && "NOT NULL",
+      value && `DEFAULT ${SQLITE_CONSTANT.test(value) || SQLITE_DEFAULT.test(value) ? value : `(${value})`}`,
+      key && "PRIMARY KEY", c.unique && !c.primary && !t.existing && "UNIQUE", ...links,
+    ].filter(Boolean).join(" ");
+  };
+  for (const t of draft.tables) {
+    if (t.existing) {
+      for (const c of t.columns.filter((c) => !c.existing)) {
+        out.push(`ALTER TABLE ${ident(t.name)}\n  ADD COLUMN ${define(t, { ...c, primary: false }, false)};`);
+        if (c.unique) index(t, c, true);
+      }
+      continue;
+    }
+    const keys = t.columns.filter((c) => c.primary);
+    const lines = t.columns.map((c) => `  ${define(t, c, keys.length === 1)}`);
+    if (keys.length > 1) lines.push(`  PRIMARY KEY (${keys.map((c) => ident(c.name)).join(", ")})`);
+    out.push(`CREATE TABLE ${ident(t.name)} (\n${lines.join(",\n")}\n);`);
+  }
+  return [...out, ...after].join("\n\n");
+}
+
 /** Only what's new: existing tables get ALTER statements, never a second CREATE. */
 export function draftSql(draft: Draft, snapshot: DatabaseSnapshot): string {
   const out: string[] = [];
   const dialect = dialectOf(snapshot.engine), mysql = dialect === "mysql";
+  if (dialect === "sqlite") return sqliteSql(draft, snapshot);
   const ident = (name: string) => quoteIdent(name, dialect);
   const place = (t: DraftTable) => qualified(t.schema, t.name, dialect);
   // Databases Quarry isn't showing are still there, so they must not be created again.

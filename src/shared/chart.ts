@@ -3,6 +3,7 @@ import type { Cell, ResultColumn } from "./browse";
 import { indexSnapshot } from "./derive";
 import { isView, type ColumnMeta, type DatabaseSnapshot, type TableMeta } from "./metadata";
 import { mysqlChartSql } from "./chart-mysql";
+import { sqliteChartSql } from "./chart-sqlite";
 import { qualified, quoteIdent, type Dialect } from "./sql";
 
 export const CHART_TYPES = ["bar", "line", "area", "pie", "donut", "scatter", "histogram"] as const;
@@ -29,7 +30,7 @@ export const SCATTER_POINTS = 2_000;
 export const SERIES_LIMIT = 6;
 /** Slices are read in full, then the small ones are added up as "Other", so shares stay true. */
 export const SLICES = 500;
-const isTime = (c: ColumnMeta | undefined) => c?.family === "datetime" && !/^(time\b|interval)/.test(c.type);
+const isTime = (c: ColumnMeta | undefined) => c?.family === "datetime" && !/^(time\b|interval)/i.test(c.type);
 export const isTimeColumn = isTime;
 
 /** What still has to be chosen, in words, or null when the chart can be drawn. */
@@ -50,6 +51,7 @@ export function missing(spec: ChartSpec, table: TableMeta): string | null {
 /** Builds one read-only statement. Every name is quoted and every number is validated. */
 export function chartSql(spec: ChartSpec, table: TableMeta, dialect: Dialect = "postgres"): string {
   if (dialect === "mysql") return mysqlChartSql(spec, table);
+  if (dialect === "sqlite") return sqliteChartSql(spec, table);
   const column = (name: string) => {
     if (!table.columns.some((c) => c.name === name)) throw new Error(`Unknown column ${name}`);
     return `t.${quoteIdent(name)}`;

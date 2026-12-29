@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 import type { z } from "zod";
-import type { ConnectionDto, ConnectionInput, ConnectionReport, connectionTest, connectionUpdate, SslMode } from "@/shared/connection";
+import { isFile, missingFields, NO_SERVER, type ConnectionDto, type ConnectionInput, type ConnectionReport, type connectionTest, type connectionUpdate, type SslMode } from "@/shared/connection";
 import { engineInfo, WORKING_ENGINES } from "@/shared/engines";
 import type { EngineId } from "@/shared/metadata";
 import { PostgresAdapter } from "../adapters/postgres";
@@ -64,7 +64,7 @@ export function createConnection(userId: string, input: ConnectionInput): Connec
   assertSupported(input.engine);
   if (listConnections(userId).length >= MAX_PER_USER) throw new AppError("conflict", `You can save up to ${MAX_PER_USER} connections.`);
   const id = newId();
-  const { password, sslCa, ...rest } = input;
+  const { password, sslCa, ...rest } = isFile(input.engine) ? { ...input, ...NO_SERVER, password: "", sslCa: undefined } : input;
   return toDto(db().insert(connections).values({ id, userId, ...rest, hasCa: Boolean(sslCa?.trim()), secret: sealSecret(id, password, sslCa) }).returning().get());
 }
 
@@ -96,10 +96,14 @@ export async function updateConnection(userId: string, id: string, input: z.outp
   if (row.isSample) {
     return toDto(db().update(connections).set({ name: input.name ?? row.name, color: input.color ?? row.color }).where(eq(connections.id, id)).returning().get()!);
   }
-  if (input.engine) assertSupported(input.engine);
-  const { password, sslCa, ...rest } = input;
+  const engine = input.engine ?? (row.engine as EngineId), file = isFile(engine);
+  assertSupported(engine);
+  // An update can leave fields out, so only the result shows whether something is missing.
+  const missing = missingFields({ ...row, ...input, engine });
+  if (Object.keys(missing).length) throw new AppError("invalid", "Some fields are missing.", { fields: missing });
+  const { password, sslCa, ...rest } = file ? { ...input, ...NO_SERVER, password: "", sslCa: "" } : input;
   // Sending a stored password to a new address would hand it to whoever runs that address.
-  const moved = (input.host !== undefined && input.host !== row.host) || (input.port !== undefined && input.port !== row.port);
+  const moved = !file && ((input.host !== undefined && input.host !== row.host) || (input.port !== undefined && input.port !== row.port));
   if (moved && password === undefined) throw new AppError("invalid", "Enter the password again to use it with a different host or port.", { fields: { password: "Required when the host or port changes" } });
   let secret = row.secret;
   let hasCa = row.hasCa;
@@ -182,7 +186,8 @@ export async function checkConnection(userId: string, id: string, fresh = false)
 export async function testSettings(userId: string, input: z.output<typeof connectionTest>): Promise<ConnectionReport> {
   let password = input.password;
   let sslCa: string | null = input.sslCa?.trim() || null;
-  if (input.connectionId) {
+  // A file has no password to look up.
+  if (input.connectionId && !isFile(input.engine)) {
     const row = ownedConnection(userId, input.connectionId);
     if (row.isSample) return checkConnection(userId, row.id);
     const stored = secretsOf(row);

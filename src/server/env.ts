@@ -29,6 +29,8 @@ let key: Buffer | undefined;
 export const env = {
   isProduction,
   dataDir,
+  /** The one folder whose SQLite files may be opened. Every account can open all of them. */
+  sqliteDir: path.resolve(/* turbopackIgnore: true */ process.env.QUARRY_SQLITE_DIR || path.join(dataDir, "sqlite")),
   /** Loaded on first use so `next build` doesn't need the secret. */
   get encryptionKey() {
     return (key ??= loadKey());

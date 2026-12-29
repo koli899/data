@@ -1,5 +1,5 @@
 "use client";
-import { Database, Laptop, LockKeyhole, Server } from "lucide-react";
+import { Database, FileText, Laptop, LockKeyhole, Server } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { BRAND } from "@/shared/brand";
@@ -42,14 +42,15 @@ function Wire({ state }: { state: PathState }) {
   );
 }
 
-export function ConnectionPath({ state, host, database, encrypted }: { state: PathState; host: string; database: string; encrypted: boolean | null }) {
+export function ConnectionPath({ state, file, host, database, encrypted }: { state: PathState; /** The database is a file on the server itself. */ file: boolean; host: string; database: string; encrypted: boolean | null }) {
   return (
     <div>
       <Stop icon={<Laptop />} title="This browser" note="Never talks to the database" />
       <div className="ml-5 h-7 w-px bg-line-strong" />
-      <Stop icon={<LockKeyhole />} title={`${BRAND.name} server`} note="Holds the encrypted password" active={state === "ok"} />
+      <Stop icon={<LockKeyhole />} title={`${BRAND.name} server`} note={file ? "Opens only its own folder" : "Holds the encrypted password"} active={state === "ok"} />
       <Wire state={state} />
-      <Stop icon={state === "ok" ? <Database /> : <Server />} title={host || "Your database server"} note={state === "ok" ? `${database}${encrypted === null ? "" : encrypted ? ", encrypted" : ", not encrypted"}` : database || "Waiting for details"} active={state === "ok"} />
+      {file ? <Stop icon={state === "ok" ? <Database /> : <FileText />} title={database || "Your SQLite file"} note={database ? "On the same machine" : "Waiting for a file"} active={state === "ok"} /> :
+      <Stop icon={state === "ok" ? <Database /> : <Server />} title={host || "Your database server"} note={state === "ok" ? `${database}${encrypted === null ? "" : encrypted ? ", encrypted" : ", not encrypted"}` : database || "Waiting for details"} active={state === "ok"} />}
     </div>
   );
 }

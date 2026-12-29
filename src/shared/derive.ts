@@ -1,5 +1,5 @@
 import { isView, type DatabaseSnapshot, type RelationMeta, type TableMeta } from "./metadata";
-import { dialectOf } from "./sql";
+import { dialectOf, SQLITE_SCHEMA, type Dialect } from "./sql";
 
 /** Lookup structures built once per snapshot and reused by every view. */
 export type SnapshotIndex = {
@@ -65,10 +65,14 @@ export function linkCounts(snapshot: DatabaseSnapshot, id: string) {
   };
 }
 
-const isMysql = (snapshot: DatabaseSnapshot) => dialectOf(snapshot.engine) === "mysql";
-
 /** The schema a bare table name refers to. */
-export const homeSchema = (snapshot: DatabaseSnapshot) => (isMysql(snapshot) ? snapshot.database : "public");
+export const homeSchema = (snapshot: DatabaseSnapshot) => ({ postgres: "public", mysql: snapshot.database, sqlite: SQLITE_SCHEMA })[dialectOf(snapshot.engine)];
+
+const NO_KEY: Record<Dialect, string> = {
+  postgres: "Rows can't be addressed individually, and logical replication can't update them.",
+  mysql: "Rows can't be addressed individually, and InnoDB has to invent a hidden key for each one.",
+  sqlite: "Rows only have a hidden number, which can change when the file is compacted.",
+};
 
 /** Stable colour per schema: it follows the schema, never its rank or filter. */
 export function schemaColor(order: string[], schema: string): string {
@@ -87,11 +91,11 @@ export type Finding = {
 /** Checks that need only metadata, so they are free to run on every load. */
 export function findIssues(snapshot: DatabaseSnapshot): Finding[] {
   const index = indexSnapshot(snapshot);
-  const base = snapshot.tables.filter((t) => !isView(t.kind) && t.kind !== "foreign");
+  const base = snapshot.tables.filter((t) => !isView(t.kind) && t.kind !== "foreign" && t.kind !== "virtual");
   const findings: Finding[] = [
     {
       id: "no-pk", severity: "warn", title: "Tables without a primary key",
-      why: isMysql(snapshot) ? "Rows can't be addressed individually, and InnoDB has to invent a hidden key for each one." : "Rows can't be addressed individually, and logical replication can't update them.",
+      why: NO_KEY[dialectOf(snapshot.engine)],
       items: base.filter((t) => !t.primaryKey.length).map((t) => ({ tableId: t.id, label: t.id })),
     },
     {
