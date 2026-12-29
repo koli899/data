@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { TypeGlyph } from "@/components/db/glyphs";
+import { useTerms } from "@/components/db/terms";
 import { CellValue } from "@/components/grid/cell";
-import { JsonView } from "@/components/grid/json-view";
+import { JsonView, showsAsJson } from "@/components/grid/json-view";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
 import { CopyButton, ErrorState, Skeleton } from "@/components/ui/feedback";
@@ -14,6 +15,8 @@ import { keys } from "@/lib/queries";
 import type { Cell, ResultColumn } from "@/shared/browse";
 import { indexSnapshot } from "@/shared/derive";
 import type { DatabaseSnapshot, RelationMeta, TableMeta } from "@/shared/metadata";
+import { capital } from "@/shared/terms";
+import { References } from "./references";
 
 /** What the panel shows. Following a foreign key pushes another entry, so Back works. */
 export type Inspect =
@@ -40,6 +43,7 @@ export const referenceOf = (relation: RelationMeta, columns: ResultColumn[], row
 
 export function Inspector({ connectionId, snapshot, stack, onChange }: { connectionId: string; snapshot: DatabaseSnapshot; stack: Inspect[]; onChange: (stack: Inspect[]) => void }) {
   const current = stack.at(-1);
+  const words = useTerms();
   const { tables, foreignKeys } = indexSnapshot(snapshot);
   const table = current?.tableId ? tables.get(current.tableId) : undefined;
   const needsFetch = Boolean(current && table && current.key && (current.kind === "reference" || (current.kind === "row" && current.partial) || (current.kind === "cell" && current.truncated)));
@@ -61,13 +65,14 @@ export function Inspector({ connectionId, snapshot, stack, onChange }: { connect
     </div>
   );
 
+  const open = (tableId: string, key: Record<string, string>) => onChange([...stack, { kind: "reference", tableId, key }]);
   let body;
   if (needsFetch && full.isPending) body = <div className="space-y-4 p-4">{["w-1/3", "w-2/3", "w-1/2", "w-3/4", "w-2/5"].map((w) => <Skeleton key={w} className={`h-4 ${w}`} />)}</div>;
-  else if (needsFetch && full.isError) body = <ErrorState title="Couldn't load this row" onRetry={() => void full.refetch()}>{errorMessage(full.error)}</ErrorState>;
-  else if (needsFetch && !full.data?.row) body = <ErrorState title="Row not found">It may have been deleted since this page loaded.</ErrorState>;
+  else if (needsFetch && full.isError) body = <ErrorState title={`Couldn't load this ${words.row}`} onRetry={() => void full.refetch()}>{errorMessage(full.error)}</ErrorState>;
+  else if (needsFetch && !full.data?.row) body = <ErrorState title={`${capital(words.row)} not found`}>It may have been deleted since this page loaded.</ErrorState>;
   else if (current.kind === "cell") {
     const value = needsFetch ? full.data!.row![full.data!.columns.findIndex((c) => c.name === current.column.name)] : current.value;
-    body = <CellBody value={value} column={current.column} cut={current.truncated && !needsFetch} />;
+    body = <><CellBody value={value} column={current.column} cut={current.truncated && !needsFetch} />{current.tableId && <div className="px-4 pb-4"><References relations={foreignKeys.get(current.tableId)} column={current.column.name} value={value} onOpen={open} /></div>}</>;
   } else {
     const columns = needsFetch ? full.data!.columns : (current as Extract<Inspect, { kind: "row" }>).columns;
     const row = needsFetch ? full.data!.row! : (current as Extract<Inspect, { kind: "row" }>).row;
@@ -82,7 +87,7 @@ export function Inspector({ connectionId, snapshot, stack, onChange }: { connect
         <dl className="divide-y divide-line">
           {columns.map((c, i) => {
             const relation = fks?.get(c.name);
-            const target = relation && row[i] !== null ? referenceOf(relation, columns, row) : null;
+            const target = relation && row[i] !== null && !/^\[/.test(row[i]!) ? referenceOf(relation, columns, row) : null;
             return (
               <div key={c.name} className="group px-4 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs text-ink-3">
@@ -92,7 +97,8 @@ export function Inspector({ connectionId, snapshot, stack, onChange }: { connect
                   {row[i] !== null && <CopyButton value={row[i]!} label={`Copy ${c.name}`} className="ml-auto size-6 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100" />}
                 </dt>
                 <dd className="mt-0.5 text-sm">
-                  {c.family === "json" && row[i] ? <JsonView text={row[i]!} /> : <CellValue value={row[i]} family={c.family} wrap />}
+                  {showsAsJson(c.family, row[i]) ? <JsonView text={row[i]} /> : <CellValue value={row[i]} family={c.family} wrap />}
+                  <References relations={fks} column={c.name} value={row[i]} onOpen={open} />
                   {target && (
                     <button type="button" onClick={() => onChange([...stack, target])} className="mt-1 flex items-center gap-1 rounded text-xs text-verdigris hover:underline">
                       {relation!.target} <ArrowUpRight className="size-3" />
@@ -118,7 +124,7 @@ function CellBody({ value, column, cut }: { value: Cell; column: ResultColumn; c
       </div>
       {cut && <p className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-xs text-ink-2">Only the first part is shown. This table has no primary key, so the full value can&apos;t be looked up.</p>}
       <div className="rounded-lg border border-line bg-canvas p-3">
-        {value !== null && column.family === "json" ? <JsonView text={value} /> : <CellValue value={value} family={column.family} wrap />}
+        {showsAsJson(column.family, value) ? <JsonView text={value} /> : <CellValue value={value} family={column.family} wrap />}
       </div>
     </div>
   );

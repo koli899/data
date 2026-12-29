@@ -1,7 +1,7 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, CircleCheck, CircleX, ShieldAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleX, Database, ShieldAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -15,7 +15,7 @@ import { Select } from "@/components/ui/select";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CONNECTION_COLORS, CONNECTION_STATES, connectionForm, detectProvider, isFile, NO_SERVER, parseConnectionUrl, type ConnectionDto, type ConnectionReport } from "@/shared/connection";
+import { CONNECTION_COLORS, CONNECTION_STATES, connectionForm, detectProvider, isFile, isSrv, NO_SERVER, parseConnectionUrl, type ConnectionDto, type ConnectionReport } from "@/shared/connection";
 import { ENGINES, engineInfo, WORKING_ENGINES } from "@/shared/engines";
 import { ConnectionPath, type PathState } from "./connection-path";
 import { FileField } from "./file-field";
@@ -40,7 +40,7 @@ const SSL_OPTIONS = [
   { value: "disable", label: "Off", hint: "Never encrypt" },
 ];
 
-const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "password", "sslMode", "sslCa"] as const;
+const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "password", "authSource", "sslMode", "sslCa"] as const;
 
 export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; onDone: (connection: ConnectionDto) => void }) {
   const client = useQueryClient();
@@ -48,15 +48,15 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     resolver,
     defaultValues: editing
       ? { ...editing, password: undefined, sslCa: undefined }
-      : { name: "", engine: "postgres", host: "", port: 5432, database: "", username: "", password: "", sslMode: "prefer", color: 1, allowWrites: false },
+      : { name: "", engine: "postgres", host: "", port: 5432, database: "", username: "", password: "", authSource: "", sslMode: "prefer", color: 1, allowWrites: false },
   });
   const { errors } = form.formState;
-  const [engine, host, database, sslMode, color] = useWatch({ control: form.control, name: ["engine", "host", "database", "sslMode", "color"] });
-  const file = isFile(engine);
+  const [engine, host, port, database, sslMode, color] = useWatch({ control: form.control, name: ["engine", "host", "port", "database", "sslMode", "color"] });
+  const file = isFile(engine), mongo = engine === "mongodb", srv = isSrv({ engine, port: String(port) });
   const provider = file ? null : detectProvider(host ?? "");
   const [url, setUrl] = useState("");
   const [urlNote, setUrlNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const [advanced, setAdvanced] = useState(Boolean(editing && (editing.sslMode === "verify-full" || editing.allowWrites)));
+  const [advanced, setAdvanced] = useState(Boolean(editing && (editing.sslMode === "verify-full" || editing.allowWrites || editing.authSource)));
   const autoNamed = useRef(!editing);
 
   const payload = (v: Output) => ({ ...v, password: editing && !v.password ? undefined : (v.password ?? "") });
@@ -115,12 +115,17 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     const set = <K extends keyof Values>(name: K, value: Values[K]) => form.setValue(name, value as never, { shouldValidate: Boolean(value), shouldDirty: true });
     chooseEngine(parsed.engine);
     if (parsed.host) set("host", parsed.host);
-    if (parsed.port) set("port", parsed.port);
-    if (parsed.database) set("database", parsed.database);
-    if (parsed.username) set("username", parsed.username);
-    if (parsed.password) set("password", parsed.password);
+    if (parsed.port || isSrv({ engine: parsed.engine, port: parsed.port ?? "" })) set("port", parsed.port!);
+    // For MongoDB, a part that isn't in the address means something too: no user, or no encryption asked for.
+    const whole = parsed.engine === "mongodb";
+    if (whole || parsed.database) set("database", parsed.database);
+    if (whole || parsed.username) set("username", parsed.username);
+    if (whole || parsed.password) set("password", parsed.password);
     if (parsed.sslMode) set("sslMode", parsed.sslMode);
-    else if (parsed.provider) set("sslMode", "require");
+    else if (parsed.provider) set("sslMode", parsed.engine === "mongodb" ? "verify-full" : "require");
+    else if (whole) set("sslMode", "prefer");
+    set("authSource", parsed.authSource ?? "");
+    if (parsed.authSource) setAdvanced(true);
     if (isFile(parsed.engine)) {
       if (autoNamed.current) set("name", withoutEnding(parsed.database));
       setUrl(`sqlite:${parsed.database}`);
@@ -128,10 +133,11 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     }
     if (autoNamed.current) set("name", parsed.provider ? `${parsed.provider} ${parsed.database}`.trim() : parsed.database || parsed.host);
     // Don't leave a readable password sitting in the URL box.
-    setUrl(`${engineInfo(parsed.engine).schemes[0]}://${parsed.username}${parsed.password ? ":••••••" : ""}@${parsed.host}${parsed.port ? `:${parsed.port}` : ""}/${parsed.database}`);
+    const scheme = isSrv({ engine: parsed.engine, port: parsed.port ?? "" }) ? "mongodb+srv" : engineInfo(parsed.engine).schemes[0];
+    setUrl(`${scheme}://${parsed.username}${parsed.password ? ":••••••" : ""}${parsed.username ? "@" : ""}${parsed.host}${parsed.port && !parsed.host.includes(",") ? `:${parsed.port}` : ""}/${parsed.database}`);
     setUrlNote(
       engineInfo(parsed.engine).available
-        ? { tone: "ok", text: `${engineInfo(parsed.engine).label}${parsed.provider ? ` on ${parsed.provider}` : ""} detected. The fields below are filled in.` }
+        ? { tone: "ok", text: `${parsed.provider?.startsWith(engineInfo(parsed.engine).label) ? parsed.provider : `${engineInfo(parsed.engine).label}${parsed.provider ? ` on ${parsed.provider}` : ""}`} detected. The fields below are filled in.` }
         : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry connects to ${WORKING_ENGINES} so far.` },
     );
   };
@@ -140,6 +146,21 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
     const report = test.data?.state === "connected" ? test.data : await test.mutateAsync(v).catch(() => null);
     if (report?.state === "connected") save.mutate(v);
   });
+
+  /** The test found the server but not the database, and says which there are. */
+  const openDatabase = (name: string) => {
+    test.reset();
+    form.setValue("database", name, { shouldValidate: true, shouldDirty: true });
+    if (autoNamed.current) form.setValue("name", (provider ? `${provider} ${name}` : name).slice(0, 60), { shouldValidate: true });
+    void form.handleSubmit((v) => test.mutate(v))();
+  };
+  /** Port 0 stands for an address that DNS turns into servers. */
+  const switchDns = (on: boolean) => {
+    form.setValue("port", on ? 0 : engineInfo("mongodb").defaultPort!, { shouldValidate: true, shouldDirty: true });
+    // These addresses always use encryption.
+    if (on && form.getValues("sslMode") === "prefer") form.setValue("sslMode", "verify-full");
+    invalidate();
+  };
 
   /** Hosts often call MariaDB "MySQL". The test finds out, and this puts it right. */
   const switchTo = (id: ConnectionDto["engine"]) => {
@@ -151,7 +172,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   const report = test.data;
   const answer = useRef<HTMLDivElement>(null);
   useEffect(() => { if (test.data || test.isError) reveal(answer.current); }, [test.data, test.isError]);
-  const path: PathState = test.isPending ? "testing" : report ? (report.state === "connected" ? "ok" : "failed") : test.isError ? "failed" : "idle";
+  const path: PathState = test.isPending ? "testing" : report ? (report.state === "connected" ? "ok" : report.databases && !database ? "idle" : "failed") : test.isError ? "failed" : "idle";
   const reg = (name: keyof Values) => form.register(name, { onChange: (CONNECTION_FIELDS as readonly string[]).includes(name) ? invalidate : undefined });
   const supported = engineInfo(engine).available;
 
@@ -180,13 +201,22 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
           </div>
         </fieldset>
         {file ? <FileField value={database ?? ""} error={errors.database?.message} onPick={pickFile} onType={nameAfter} input={form.register("database")} /> : (<>
-          <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-            <Field label="Host" error={errors.host?.message} aside={provider && <Badge tone="verdigris">{provider}</Badge>}>{(p) => <Input {...p} {...reg("host")} placeholder="db.example.com" spellCheck={false} autoCapitalize="off" />}</Field>
-            <Field label="Port" error={errors.port?.message}>{(p) => <Input {...p} {...reg("port")} inputMode="numeric" className="tnum" />}</Field>
+          <div className={cn("grid gap-3", !srv && "grid-cols-[minmax(0,1fr)_6rem]")}>
+            <Field label="Host" error={errors.host?.message} aside={provider && <Badge tone="verdigris">{provider}</Badge>} hint={mongo && !srv ? "For a replica set, separate the servers with commas." : undefined}>{(p) => <Input {...p} {...reg("host")} placeholder={srv ? "cluster0.abcde.mongodb.net" : "db.example.com"} spellCheck={false} autoCapitalize="off" />}</Field>
+            {!srv && <Field label="Port" error={errors.port?.message}>{(p) => <Input {...p} {...reg("port")} inputMode="numeric" className="tnum" />}</Field>}
           </div>
-          <Field label="Database" error={errors.database?.message}>{(p) => <Input {...p} {...reg("database")} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
+          {mongo && (
+            <div className="flex items-start justify-between gap-6">
+              <div>
+                <Label htmlFor="use-dns" className="text-sm text-ink">Find the servers through DNS</Label>
+                <p className="text-xs text-ink-2">For addresses that start with <span className="font-mono">mongodb+srv://</span>, as Atlas gives them.</p>
+              </div>
+              <Switch id="use-dns" checked={srv} onCheckedChange={switchDns} />
+            </div>
+          )}
+          <Field label="Database" error={errors.database?.message} hint={mongo ? "Not sure? Leave it empty and test the connection to see which there are." : undefined}>{(p) => <Input {...p} {...reg("database")} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Username" error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
+            <Field label="Username" aside={mongo && <span className="text-xs text-ink-3">Optional</span>} error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
             <Field label="Password" error={errors.password?.message}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing ? "Leave empty to keep it" : ""} />}</Field>
           </div>
         </>)}
@@ -218,10 +248,15 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
                       {(p) => <Textarea {...p} {...reg("sslCa")} spellCheck={false} className="font-mono text-xs" placeholder="-----BEGIN CERTIFICATE-----" />}
                     </Field>
                   )}
+                  {mongo && (
+                    <Field label="Sign-in database" error={errors.authSource?.message} hint="The database that holds this user. Leave it empty and Quarry finds out.">
+                      {(p) => <Input {...p} {...reg("authSource")} placeholder="admin" spellCheck={false} autoCapitalize="off" />}
+                    </Field>
+                  )}
                   <div className="flex items-start justify-between gap-6">
                     <div>
                       <Label htmlFor="allow-writes" className="text-sm text-ink">Allow writes</Label>
-                      <p className="text-xs text-ink-2">Off by default. When on, each INSERT, UPDATE, DELETE or schema change still asks you to confirm.</p>
+                      <p className="text-xs text-ink-2">Off by default. When on, each {mongo ? "insert, update, delete or change to a collection" : "INSERT, UPDATE, DELETE or schema change"} still asks you to confirm.</p>
                     </div>
                     <Controller control={form.control} name="allowWrites" render={({ field }) => <Switch id="allow-writes" checked={Boolean(field.value)} onCheckedChange={field.onChange} />} />
                   </div>
@@ -238,13 +273,14 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
           <AnimatePresence mode="wait" initial={false}>
             {(report || test.isError) && (
               <motion.div key={report?.state ?? "error"} ref={reveal} className={ABOVE_BUTTONS} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-                {report?.state === "connected" ? <Connected report={report} engine={engine} /> : (
+                {report?.state === "connected" ? <Connected report={report} engine={engine} /> : report?.databases && !database ? <Databases names={report.databases} message={report.message} onPick={openDatabase} /> : (
                   <div className="rounded-lg bg-danger-soft p-3">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-danger"><CircleX className="size-4" /> {report ? CONNECTION_STATES[report.state].label : "Couldn't run the test"}</p>
                     <p className="mt-1 text-xs text-ink-2">{report?.message ?? errorMessage(test.error)}</p>
                     {report?.actual && engineInfo(report.actual).available && (
                       <Button size="sm" className="mt-3" onClick={() => switchTo(report.actual!)}>Use {engineInfo(report.actual).label}</Button>
                     )}
+                    {report?.databases && <DatabaseList names={report.databases} onPick={openDatabase} />}
                     {report && !["unsupported", "wrong_engine", "blocked", "file_outside"].includes(report.state) && (
                       <button type="button" className="mt-2 text-xs font-medium underline underline-offset-4" onClick={form.handleSubmit((v) => save.mutate(v))}>Save without connecting</button>
                     )}
@@ -254,12 +290,38 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
             )}
           </AnimatePresence>
         </div>
-        <div className="mt-auto flex flex-col gap-2 max-lg:sticky max-lg:bottom-0 max-lg:-mx-5 max-lg:border-t max-lg:border-line max-lg:bg-raised max-lg:px-5 max-lg:py-3">
+        <div className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-panel in-[[role=dialog]]:bg-raised lg:-mb-5 lg:pb-5 lg:pt-3 max-lg:-mx-5 max-lg:border-t max-lg:border-line max-lg:px-5 max-lg:py-3">
           <Button type="submit" variant="primary" size="lg" disabled={!supported} loading={save.isPending || (test.isPending && form.formState.isSubmitting)}>{editing ? "Save changes" : "Connect"}</Button>
           <Button size="lg" disabled={!supported || save.isPending} loading={test.isPending && !form.formState.isSubmitting} onClick={form.handleSubmit((v) => test.mutate(v))}>Test connection</Button>
         </div>
       </div>
     </form>
+  );
+}
+
+const SHOWN_DATABASES = 8;
+/** One click fills in the database and tests again. */
+function DatabaseList({ names, onPick }: { names: string[]; onPick: (name: string) => void }) {
+  const [all, setAll] = useState(false);
+  if (!names.length) return null;
+  return (
+    <ul aria-label="Databases on this server" className="mt-3 flex flex-wrap gap-1.5">
+      {(all ? names : names.slice(0, SHOWN_DATABASES)).map((name) => (
+        <li key={name} className="min-w-0"><Button size="sm" className="max-w-full" onClick={() => onPick(name)}><Database /><span className="truncate">{name}</span></Button></li>
+      ))}
+      {!all && names.length > SHOWN_DATABASES && <li><Button size="sm" variant="ghost" onClick={() => setAll(true)}>{names.length - SHOWN_DATABASES} more</Button></li>}
+    </ul>
+  );
+}
+
+/** The database was left empty on purpose, so this is an answer and not a failure. */
+function Databases({ names, message, onPick }: { names: string[]; message: string; onPick: (name: string) => void }) {
+  return (
+    <div className="rounded-lg border border-line bg-canvas p-3">
+      <p className="flex items-center gap-1.5 text-sm font-medium"><CircleCheck className="size-4 text-ok" /> The server answers</p>
+      <p className="mt-1 text-xs text-ink-2">{message}</p>
+      <DatabaseList names={names} onPick={onPick} />
+    </div>
   );
 }
 

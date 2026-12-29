@@ -1,5 +1,6 @@
 import { Check, X } from "lucide-react";
 import { memo } from "react";
+import { useTerms } from "@/components/db/terms";
 import type { Cell } from "@/shared/browse";
 import type { TypeFamily } from "@/shared/metadata";
 import { cn } from "@/lib/utils";
@@ -8,13 +9,14 @@ export const isNumeric = (family: TypeFamily) => family === "number";
 
 /** Splits a timestamp as databases print it so the date reads first and noise recedes. */
 export function splitTimestamp(value: string) {
-  const m = /^(\d{4,}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?([+-]\d{2}(?::?\d{2})?)?)?( BC)?$/.exec(value);
-  return m ? { date: m[1] + (m[5] ?? ""), time: m[2] ?? "", zone: m[4] ?? "" } : null;
+  const m = /^(\d{4,}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?)(\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)?)?( BC)?$/.exec(value);
+  return m ? { date: m[1] + (m[5] ?? ""), time: m[2] ?? "", zone: m[4] === "Z" ? "UTC" : (m[4] ?? "") } : null;
 }
 
 /** One value, formatted for scanning. The exact text is always available by opening it. */
 export const CellValue = memo(function CellValue({ value, family, wrap }: { value: Cell; family: TypeFamily; wrap?: boolean }) {
-  if (value === null) return <span className="select-none text-2xs font-medium tracking-wide text-ink-3">NULL</span>;
+  const { nothing } = useTerms();
+  if (value === null) return <span className="select-none text-2xs font-medium tracking-wide text-ink-3" aria-label="No value">{nothing}</span>;
   if (value === "") return <span className="select-none text-2xs text-ink-3">empty</span>;
   const flow = wrap ? "whitespace-pre-wrap break-words" : "truncate";
   switch (family) {

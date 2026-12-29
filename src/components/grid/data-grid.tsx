@@ -4,12 +4,14 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, Copy, EyeOff, Filter, KeyRound, MoveHorizontal } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useTerms } from "@/components/db/terms";
 import { Checkbox } from "@/components/ui/controls";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { useMedia } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { Cell, ResultColumn, Sort } from "@/shared/browse";
 import { typeName } from "@/shared/format";
+import { capital } from "@/shared/terms";
 import { EMPTY_LAYOUT, type GridLayout } from "@/stores/grid";
 import { CellValue, isNumeric } from "./cell";
 
@@ -53,6 +55,7 @@ export type DataGridProps = {
 export function DataGrid({
   columns, rows, firstRow = 1, label, sort = [], onSort, onFilter, layout = EMPTY_LAYOUT, onLayout, selection, onSelection, onOpenCell, onOpenRow, onFollow, stale, empty,
 }: DataGridProps) {
+  const words = useTerms();
   const scroller = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<{ row: number; col: number } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -120,7 +123,7 @@ export function DataGrid({
     else if (cursor && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && !getSelection()?.toString()) {
       e.preventDefault();
       const value = rows[cursor.row][byId.get(visible[cursor.col].id)!.index];
-      navigator.clipboard.writeText(value ?? "").then(() => toast.success(value === null ? "Copied an empty value (NULL)" : "Value copied"), () => toast.error("The browser blocked copying"));
+      navigator.clipboard.writeText(value ?? "").then(() => toast.success(value === null ? "There's no value here, so an empty text was copied" : "Value copied"), () => toast.error("The browser blocked copying"));
     }
   };
 
@@ -154,7 +157,7 @@ export function DataGrid({
     >
       <div className="sticky top-0 z-20 border-b border-line-strong bg-canvas" style={{ width: Math.max(width, 0), minWidth: "100%", height: HEAD }} role="row">
         <div className="sticky left-0 z-10 flex h-full items-center border-r border-line bg-canvas px-3" style={{ width: gutter }} role="columnheader" aria-label="Row number">
-          {onSelection && <Checkbox checked={allSelected ? true : Object.values(selection ?? {}).some(Boolean) ? "indeterminate" : false} label="Select all rows on this page"
+          {onSelection && <Checkbox checked={allSelected ? true : Object.values(selection ?? {}).some(Boolean) ? "indeterminate" : false} label={`Select all ${words.rows} on this page`}
             onCheckedChange={(v) => onSelection(v ? Object.fromEntries(rows.map((_, i) => [i, true as const])) : {})} />}
         </div>
         {colVirtual.getVirtualItems().map((item) => {
@@ -185,7 +188,7 @@ export function DataGrid({
                 className={cn("focus-inset flex h-full min-w-0 flex-1 flex-col justify-center px-3 text-left disabled:cursor-default pointer-coarse:pr-9", isNumeric(meta.family) && "items-end text-right")}
               >
                 <span className="flex min-w-0 max-w-full items-center gap-1.5 text-xs font-medium leading-4 text-ink">
-                  {meta.key === "primary" ? <KeyRound aria-label="Primary key" className="size-3 shrink-0 text-copper" /> : meta.key === "foreign" ? <ArrowUpRight aria-label="Foreign key" className="size-3 shrink-0 text-verdigris" /> : null}
+                  {meta.key === "primary" ? <KeyRound aria-label="Primary key" className="size-3 shrink-0 text-copper" /> : meta.key === "foreign" ? <ArrowUpRight aria-label={capital(words.link)} className="size-3 shrink-0 text-verdigris" /> : null}
                   <span className="truncate">{meta.name}</span>
                   {sorted && (sorted.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
                   {sortRank && <span className="tnum text-2xs text-ink-3">{sortRank}</span>}
@@ -240,7 +243,7 @@ export function DataGrid({
               >
                 <div role="rowheader" className="tnum sticky left-0 z-10 flex h-full items-center gap-2 border-r border-line bg-panel px-3 font-mono text-2xs text-ink-3" style={{ width: gutter }}>
                   {onSelection && <Checkbox checked={picked} label={`Select row ${firstRow + r.index}`} onCheckedChange={(v) => { const { [r.index]: _, ...rest } = selection ?? {}; onSelection(v ? { ...rest, [r.index]: true } : rest); }} />}
-                  <button type="button" onClick={() => onOpenRow?.(r.index)} disabled={!onOpenRow} title={onOpenRow ? "Open row" : undefined} className="focus-inset min-w-0 flex-1 rounded text-right enabled:hover:text-ink enabled:hover:underline">{firstRow + r.index}</button>
+                  <button type="button" onClick={() => onOpenRow?.(r.index)} disabled={!onOpenRow} title={onOpenRow ? `Open ${words.row}` : undefined} className="focus-inset min-w-0 flex-1 rounded text-right enabled:hover:text-ink enabled:hover:underline">{firstRow + r.index}</button>
                 </div>
                 {colVirtual.getVirtualItems().map((c) => {
                   const meta = byId.get(visible[c.index].id)!;
@@ -259,7 +262,7 @@ export function DataGrid({
                     >
                       <CellValue value={value} family={meta.family} />
                       {meta.key === "foreign" && value !== null && onFollow && (
-                        <button type="button" data-cell tabIndex={-1} aria-label={`Open the row ${meta.name} points to`} title="Open referenced row" onClick={(e) => { e.stopPropagation(); onFollow(r.index, meta.index); }}
+                        <button type="button" data-cell tabIndex={-1} aria-label={`Open what ${meta.name} points to`} title={`Open referenced ${words.row}`} onClick={(e) => { e.stopPropagation(); onFollow(r.index, meta.index); }}
                           className={cn("absolute top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded bg-raised text-verdigris opacity-0 shadow-lift ring-1 ring-verdigris-line hover:bg-verdigris hover:text-canvas group-hover/cell:opacity-100 pointer-coarse:opacity-100", isNumeric(meta.family) ? "left-1.5" : "right-1.5", focused && "opacity-100")}>
                           <ArrowUpRight className="size-3.5" />
                         </button>

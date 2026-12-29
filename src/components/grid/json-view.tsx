@@ -2,10 +2,22 @@
 import { ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
+import type { TypeFamily } from "@/shared/metadata";
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
 const PAGE = 100;
+
+/** Types JSON doesn't have, as MongoDB writes them down. Shown as what they are instead of as an object. */
+const WRAPPED: Record<string, (v: string) => string> = {
+  $oid: (v) => `ObjectId("${v}")`, $uuid: (v) => `UUID("${v}")`, $date: (v) => v.replace(/T00:00:00\.000Z$/, "").replace(/^(.{10})T(.{8})(\.000)?Z$/, "$1 $2"), $numberDecimal: (v) => v, $numberLong: (v) => v, $numberDouble: (v) => v,
+};
+function unwrap(value: Json): { text: string; number: boolean } | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const [[key, inner] = [], more] = Object.entries(value);
+  if (more || key === undefined || !Object.hasOwn(WRAPPED, key) || typeof inner !== "string") return null;
+  return { text: WRAPPED[key](inner), number: key.startsWith("$number") };
+}
 
 function Leaf({ value }: { value: Exclude<Json, object> | null }) {
   if (value === null) return <span className="text-ink-3">null</span>;
@@ -17,6 +29,8 @@ function Node({ name, value, depth }: { name?: string; value: Json; depth: numbe
   const [open, setOpen] = useState(depth < 2);
   const [shown, setShown] = useState(PAGE);
   const label = name !== undefined && <span className="text-ink-2">{name}: </span>;
+  const wrapped = unwrap(value);
+  if (wrapped) return <div className="pl-4">{label}<span className={cn("break-words", wrapped.number ? "text-copper" : "text-ink")}>{wrapped.text}</span></div>;
   if (value === null || typeof value !== "object") return <div className="pl-4">{label}<Leaf value={value} /></div>;
   const entries = Array.isArray(value) ? value.map((v, i) => [String(i), v] as const) : Object.entries(value);
   const [l, r] = Array.isArray(value) ? "[]" : "{}";
@@ -36,6 +50,9 @@ function Node({ name, value, depth }: { name?: string; value: Json; depth: numbe
     </div>
   );
 }
+
+/** MongoDB's lists are written as JSON. Those of Postgres look like {a,b}, and are shown as they are. */
+export const showsAsJson = (family: TypeFamily, value: string | null): value is string => value !== null && (family === "json" || (family === "array" && value.startsWith("[")));
 
 export function JsonView({ text }: { text: string }) {
   const parsed = useMemo(() => {

@@ -1,6 +1,7 @@
 import "server-only";
-import type { BrowseSpec, Cell, CountSpec, ExportSpec, ResultColumn } from "@/shared/browse";
+import type { BrowseSpec, CountSpec, ExportSpec } from "@/shared/browse";
 import { csvCell, jsonRow } from "@/shared/serialize";
+import type { ExportBatch } from "../adapters/types";
 import { audit } from "../security/audit";
 import { adapterFor, ownedConnection } from "./connections";
 import { resolveTable } from "./metadata";
@@ -42,10 +43,10 @@ export async function exportTable(userId: string, connectionId: string, spec: Ex
 
   const encoder = new TextEncoder();
   let index = 0;
-  const encode = (batch: { columns: ResultColumn[]; rows: Cell[][] }) => {
+  const encode = (batch: ExportBatch) => {
     const lead = index === 0 ? (spec.format === "csv" ? `${batch.columns.map((c) => csvCell(c.name)).join(",")}\r\n` : "[") : "";
-    const body = batch.rows.map((row) => {
-      const line = spec.format === "csv" ? `${row.map(csvCell).join(",")}\r\n` : `${index ? "," : ""}\n${jsonRow(batch.columns, row)}`;
+    const body = batch.rows.map((row, i) => {
+      const line = spec.format === "csv" ? `${row.map(csvCell).join(",")}\r\n` : `${index ? "," : ""}\n${batch.json?.[i] ?? jsonRow(batch.columns, row)}`;
       index++;
       return line;
     });

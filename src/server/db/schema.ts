@@ -28,6 +28,8 @@ export const connections = sqliteTable("connections", {
   port: integer("port").notNull(),
   database: text("database").notNull(),
   username: text("username").notNull(),
+  /** MongoDB: the database that holds the user. */
+  authSource: text("auth_source"),
   /** Encrypted JSON: { password, sslCa }. */
   secret: text("secret").notNull(),
   hasCa: integer("has_ca", { mode: "boolean" }).notNull().default(false),

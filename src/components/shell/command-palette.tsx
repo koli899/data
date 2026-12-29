@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useDeferredValue, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { KindGlyph, TypeGlyph } from "@/components/db/glyphs";
+import { useTerms } from "@/components/db/terms";
 import { setTheme } from "@/components/theme";
 import { useReturnFocus } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
@@ -13,8 +14,9 @@ import { tableHref, useActiveConnection } from "@/lib/hooks";
 import { useRefreshSnapshot, useSnapshot } from "@/lib/queries";
 import { rankMatches } from "@/lib/search";
 import { typeName } from "@/shared/format";
+import { capital } from "@/shared/terms";
 import { useUi } from "@/stores/ui";
-import { ALL_NAV } from "./nav";
+import { ALL_NAV, navLabel } from "./nav";
 
 type Entry = { id: string; group: string; label: string; hint?: string; keywords?: string; icon: ReactNode; run: () => void };
 
@@ -50,12 +52,13 @@ function PaletteBody({ close }: { close: () => void }) {
   const [value, setValue] = useState("");
   const [active, setActive] = useState("");
   const query = useDeferredValue(value.trim());
+  const words = useTerms(), tables = capital(words.tables), columns = capital(words.columns);
 
   const { base, objects } = useMemo(() => {
     const go = (href: string) => () => router.push(href);
     const id = connection?.id;
     const base: Entry[] = [
-      ...ALL_NAV.filter((n) => id || !n.needsConnection).map((n) => ({ id: `nav:${n.id}`, group: "Go to", label: n.label, icon: glyph(n.icon), run: go(n.href(id)) })),
+      ...ALL_NAV.filter((n) => id || !n.needsConnection).map((n) => ({ id: `nav:${n.id}`, group: "Go to", label: navLabel(n, words), keywords: n.label, icon: glyph(n.icon), run: go(n.href(id)) })),
       { id: "new", group: "Actions", label: "New connection", keywords: "add database connect", icon: glyph(Plus), run: go("/connections?new=1") },
       ...(id
         ? [
@@ -69,11 +72,11 @@ function PaletteBody({ close }: { close: () => void }) {
       ...connections.filter((c) => c.id !== id).map((c) => ({ id: `c:${c.id}`, group: "Switch database", label: c.name, hint: c.isSample ? "Sample data" : c.host || c.database, icon: glyph(Cable), run: go(`/db/${c.id}/overview`) })),
     ];
     const objects: Entry[] = !snapshot || !id ? [] : [
-      ...snapshot.tables.map((t) => ({ id: `t:${t.id}`, group: "Tables", label: t.name, hint: t.schema, icon: <KindGlyph kind={t.kind} className="size-4" />, run: go(tableHref(id, t.id)) })),
-      ...snapshot.tables.flatMap((t) => t.columns.map((c) => ({ id: `f:${t.id}:${c.name}`, group: "Columns", label: c.name, hint: `${t.id} · ${typeName(c.type)}`, icon: <TypeGlyph family={c.family} className="size-4" />, run: go(tableHref(id, t.id, { tab: "structure" })) }))),
+      ...snapshot.tables.map((t) => ({ id: `t:${t.id}`, group: tables, label: t.name, hint: t.schema, icon: <KindGlyph kind={t.kind} className="size-4" />, run: go(tableHref(id, t.id)) })),
+      ...snapshot.tables.flatMap((t) => t.columns.map((c) => ({ id: `f:${t.id}:${c.name}`, group: columns, label: c.name, hint: `${t.id} · ${typeName(c.type)}`, icon: <TypeGlyph family={c.family} className="size-4" />, run: go(tableHref(id, t.id, { tab: "structure" })) }))),
     ];
     return { base, objects };
-  }, [connection, connections, snapshot, refresh, router]);
+  }, [connection, connections, snapshot, refresh, router, words, tables, columns]);
 
   const search = useCallback((query: string): Entry[] => {
     if (!query) {
@@ -81,8 +84,8 @@ function PaletteBody({ close }: { close: () => void }) {
       return [...recent, ...base];
     }
     const take = (group: string, n: number) => rankMatches(objects.filter((o) => o.group === group), query, (e) => e.label, (e) => e.hint).slice(0, n);
-    return [...take("Tables", 8), ...rankMatches(base, query, (e) => e.label, (e) => e.keywords).slice(0, 6), ...take("Columns", 12)];
-  }, [base, objects, recents]);
+    return [...take(tables, 8), ...rankMatches(base, query, (e) => e.label, (e) => e.keywords).slice(0, 6), ...take(columns, 12)];
+  }, [base, objects, recents, tables, columns]);
   const shown = useMemo(() => search(query), [search, query]);
 
   const groups = [...Map.groupBy(shown, (e) => e.group)];

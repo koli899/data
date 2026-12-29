@@ -1,6 +1,6 @@
 # Quarry
 
-Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run SQL, and chart the results. It works with PostgreSQL, MySQL (8.0.16 or later), MariaDB (10.5 or later) and SQLite files.
+Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run queries, and chart the results. It works with PostgreSQL, MySQL (8.0.16 or later), MariaDB (10.5 or later), MongoDB (5.0 or later) and SQLite files.
 
 ## Run it
 
@@ -13,7 +13,17 @@ pnpm dev
 
 Open http://localhost:3000, create an account, then choose **Open the sample database**. This adds a fictional coffee importer's database that runs inside the app, so you can try everything without a database of your own. The first start takes about 15 seconds while it loads.
 
-To connect your own database, choose **New connection** and paste a URL such as `postgresql://user:password@host:5432/database`, `mysql://user:password@host:3306/database` or `mariadb://user:password@host:3306/database`. Many hosts call MariaDB "MySQL". If the server turns out to be the other one, the form says so and offers to switch.
+To connect your own database, choose **New connection** and paste its URL:
+
+| Database | URL |
+|---|---|
+| PostgreSQL | `postgresql://user:password@host:5432/database` |
+| MySQL | `mysql://user:password@host:3306/database` |
+| MariaDB | `mariadb://user:password@host:3306/database` |
+| MongoDB | `mongodb://user:password@host:27017/database` |
+| MongoDB Atlas | `mongodb+srv://user:password@cluster.example.mongodb.net/database` |
+
+Many hosts call MariaDB "MySQL". If the server turns out to be the other one, the form says so and offers to switch. If a MongoDB URL names no database, test the connection and pick one from the list.
 
 ### Open a SQLite file
 
@@ -31,7 +41,7 @@ Everyone with an account on this copy of Quarry can open every database in the f
 docker compose up -d
 ```
 
-This starts a small PostgreSQL, MySQL and MariaDB, each with the sample database. To start only one, add its name, as in `docker compose up -d mariadb`. `docker compose down` throws their contents away, so the next start is fresh.
+This starts a small PostgreSQL, MySQL, MariaDB and MongoDB, each with the sample database. To start only one, add its name, as in `docker compose up -d mariadb`. `docker compose down` throws their contents away, so the next start is fresh.
 
 | Database | Role | URL |
 |---|---|---|
@@ -41,6 +51,8 @@ This starts a small PostgreSQL, MySQL and MariaDB, each with the sample database
 | MySQL | Owner | `mysql://quarry_admin:admin-password@localhost:53306/tidewater` |
 | MariaDB | Read only | `mariadb://quarry_reader:reader-password@localhost:53307/tidewater` |
 | MariaDB | Owner | `mariadb://quarry_admin:admin-password@localhost:53307/tidewater` |
+| MongoDB | Read only | `mongodb://quarry_reader:reader-password@localhost:57017/tidewater` |
+| MongoDB | Read and write | `mongodb://quarry_writer:writer-password@localhost:57017/tidewater` |
 
 ## What's in it
 
@@ -56,11 +68,18 @@ This starts a small PostgreSQL, MySQL and MariaDB, each with the sample database
 
 Press Ctrl K (⌘K on a Mac) to jump to any table, column or page.
 
-SQL Server and MongoDB appear in the connection form as **Planned**. They have no adapter yet, and Quarry won't try to connect to them.
+SQL Server appears in the connection form as **Planned**. It has no adapter yet, and Quarry won't try to connect to it.
 
 In MySQL and MariaDB a schema and a database are the same thing. Quarry shows the database you connect to, plus any other database its foreign keys or views reach.
 
 In SQLite a column can hold any value, whatever its type says, and there is no type for dates. Quarry looks at a few rows to find columns that hold dates or JSON, including dates kept as a count of seconds, so you can filter and chart them.
+
+MongoDB has no tables and no SQL, so Quarry speaks of collections, documents and fields, and the SQL Playground becomes the **Playground**:
+
+- **Queries** are written as in the MongoDB shell, for example `db.orders.find({ status: "paid" }).sort({ total: -1 })`. Variables, functions and loops don't work.
+- **Fields** come from a sample of a few hundred documents in each collection, plus the collection's own validation rules. A field that is very rare can be missing from the list. It still shows when you open the document.
+- **Relationships** are found in the data. MongoDB doesn't declare any, so Quarry takes ids from the sample and looks for them in the other collections.
+- **The Schema Designer** writes a script that creates collections with validation rules and indexes.
 
 ## Reading and writing
 
@@ -69,6 +88,8 @@ Connections are read-only unless you turn on writes for one in its settings. Eve
 For PostgreSQL, MySQL and MariaDB, read-only mode runs every statement in a read-only transaction on the database server. That stops changes to data, but not functions with other effects, such as `pg_terminate_backend` in PostgreSQL. For an important database, also connect with a role that only has the permissions you need.
 
 A SQLite file is opened read-only until you confirm a change. Each statement then runs and is saved on its own, so `BEGIN` and `COMMIT` have no effect and are refused.
+
+MongoDB has no read-only mode to switch on. Quarry reads each statement itself and only runs the kinds it knows, so in read-only mode anything that isn't a known way of reading is refused. For an important database, connect with a user that only has the `read` role. A change takes effect document by document: if a statement stops halfway, the documents it already changed stay changed.
 
 ## Host it
 

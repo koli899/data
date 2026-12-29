@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Cell, ResultColumn } from "./browse";
 import { indexSnapshot } from "./derive";
 import { isView, type ColumnMeta, type DatabaseSnapshot, type TableMeta } from "./metadata";
+import { listsFor, mongoChart } from "./chart-mongo";
 import { mysqlChartSql } from "./chart-mysql";
 import { sqliteChartSql } from "./chart-sqlite";
 import { qualified, quoteIdent, type Dialect } from "./sql";
@@ -38,6 +39,8 @@ export function missing(spec: ChartSpec, table: TableMeta): string | null {
   const x = table.columns.find((c) => c.name === spec.x);
   const y = table.columns.find((c) => c.name === spec.y);
   if (!x) return "Choose a column.";
+  const lists = listsFor(table, [x.name, spec.agg !== "count" || spec.type === "scatter" ? spec.y : null, spec.group]);
+  if ("clash" in lists && spec.type !== "histogram") return `${lists.clash[0]} and ${lists.clash[1]} are in two separate lists, so they can't be combined.`;
   if (spec.type === "histogram") return x.family === "number" ? null : "A histogram needs a number column.";
   if (spec.type === "scatter") return x.family !== "number" && !isTime(x) ? "The horizontal column must be a number or a date." : y?.family === "number" ? null : "Choose a number for the vertical axis.";
   if ((spec.type === "pie" || spec.type === "donut") && !["count", "sum"].includes(spec.agg)) return "Slices must add up to a whole, so use a count or a sum.";
@@ -52,6 +55,7 @@ export function missing(spec: ChartSpec, table: TableMeta): string | null {
 export function chartSql(spec: ChartSpec, table: TableMeta, dialect: Dialect = "postgres"): string {
   if (dialect === "mysql") return mysqlChartSql(spec, table);
   if (dialect === "sqlite") return sqliteChartSql(spec, table);
+  if (dialect === "mongo") return mongoChart(spec, table);
   const column = (name: string) => {
     if (!table.columns.some((c) => c.name === name)) throw new Error(`Unknown column ${name}`);
     return `t.${quoteIdent(name)}`;
@@ -159,7 +163,14 @@ export function addUp(rows: Cell[][]): Cell[][] {
   return [...seen.values()];
 }
 
-export function shape(spec: Pick<ChartSpec, "type" | "agg" | "bins"> & { bucket?: Bucket }, columns: ResultColumn[], rows: Cell[][]): ChartData {
+/** MongoDB writes every date as a moment: 2026-01-01T00:00:00.000Z. Labels need the day, or the hour. */
+const plainDate = (value: Cell, bucket?: Bucket): Cell => {
+  const m = value === null ? null : /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/.exec(value);
+  return m ? (m[2] === "00:00:00" && bucket !== "hour" ? m[1] : `${m[1]} ${m[2]}`) : value;
+};
+
+export function shape(spec: Pick<ChartSpec, "type" | "agg" | "bins"> & { bucket?: Bucket }, columns: ResultColumn[], raw: Cell[][]): ChartData {
+  let rows = raw;
   const at = (name: string) => columns.findIndex((c) => c.name === name);
   if (spec.type === "histogram") {
     const found = new Map(rows.map((r) => [Number(r[at("bin")]), Number(r[at("value")])]));
@@ -170,6 +181,7 @@ export function shape(spec: Pick<ChartSpec, "type" | "agg" | "bins"> & { bucket?
   }
   const xAt = at("x"), sAt = at("series");
   const time = columns[xAt]?.family === "datetime";
+  if (time && spec.type !== "scatter") rows = rows.map((r) => r.map((cell, i) => (i === xAt ? plainDate(cell, spec.bucket) : cell)));
   if (spec.type === "scatter") {
     const limit = 3; // More than three overlapping colours can't be told apart reliably.
     const all = new Map<string, [number | string, number][]>();
@@ -227,7 +239,10 @@ export function guessShape(columns: ResultColumn[]): { x: number; value: number;
   return { x, value, series };
 }
 
-const keyLike = (table: TableMeta, foreign: Set<string>, c: ColumnMeta) => table.primaryKey.includes(c.name) || foreign.has(c.name) || /(^|_)id$/.test(c.name);
+const keyLike = (table: TableMeta, foreign: Set<string>, c: ColumnMeta) =>
+  table.primaryKey.includes(c.name) || foreign.has(c.name) || /(^|_)id$/.test(c.name) || table.indexes.some((i) => i.unique && i.columns.length === 1 && i.columns[0] === c.name);
+/** A document's own fields say more about it than the ones inside its objects, and those more than list items. */
+const depth = (c: ColumnMeta) => (c.lists ? 2 : c.nested ? 1 : 0);
 
 /** Starting points worth looking at, read from the schema alone. */
 export function suggestCharts(snapshot: DatabaseSnapshot): { title: string; spec: ChartSpec }[] {
@@ -239,9 +254,10 @@ export function suggestCharts(snapshot: DatabaseSnapshot): { title: string; spec
   const seen = { time: 0, category: 0, spread: 0, scatter: 0 };
   for (const t of busiest) {
     const foreign = new Set(foreignKeys.get(t.id)?.keys());
-    const time = t.columns.find(isTime);
-    const category = t.columns.find((c) => c.family === "enum") ?? t.columns.find((c) => c.family === "boolean");
-    const numbers = t.columns.filter((c) => c.family === "number" && !keyLike(t, foreign, c));
+    const columns = t.columns.toSorted((a, b) => depth(a) - depth(b));
+    const time = columns.find(isTime);
+    const category = columns.find((c) => c.family === "enum") ?? columns.find((c) => c.few && !c.lists) ?? columns.find((c) => c.family === "boolean");
+    const numbers = columns.filter((c) => c.family === "number" && !keyLike(t, foreign, c));
     const money = numbers.find((c) => /total|amount|price|revenue|value|cost/i.test(c.name));
     if (time && money && seen.time < 2) { seen.time++; out.push({ title: `${words(money.name)} of ${words(t.name)} over time`, spec: base(t, { type: "area", x: time.name, agg: "sum", y: money.name }) }); }
     else if (time && seen.time < 2) { seen.time++; out.push({ title: `${words(t.name)} over time`, spec: base(t, { type: "line", x: time.name }) }); }

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { SnapshotGate } from "@/components/db/snapshot-gate";
 import { SqlCode } from "@/components/db/sql-code";
+import { useTerms } from "@/components/db/terms";
 import { DataGrid } from "@/components/grid/data-grid";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/controls";
@@ -22,11 +23,13 @@ import { cn } from "@/lib/utils";
 import type { ResultColumn } from "@/shared/browse";
 import { dialectOf } from "@/shared/sql";
 import { AGGREGATES, BUCKETS, chartSpec, chartSql, guessShape, isTimeColumn, missing, SCATTER_POINTS, shape, addUp, suggestCharts, type Aggregate, type Bucket, type ChartData, type ChartSpec, type ChartType } from "@/shared/chart";
+import { listsFor } from "@/shared/chart-mongo";
 import { indexSnapshot } from "@/shared/derive";
 import { formatDuration, formatNumber, plural } from "@/shared/format";
 import type { ColumnMeta, DatabaseSnapshot, TableMeta } from "@/shared/metadata";
 import type { QueryResult } from "@/shared/query";
 import { toCsv } from "@/shared/serialize";
+import { capital } from "@/shared/terms";
 import type { ChartMeta } from "./chart-view";
 
 const ChartView = dynamic(() => import("./chart-view").then((m) => m.ChartView), { ssr: false, loading: () => <ChartSkeleton /> });
@@ -69,19 +72,20 @@ function Charts({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; connec
 }
 
 const newSpec = (table: TableMeta): ChartSpec => {
-  const x = table.columns.find((c) => c.family === "enum") ?? table.columns.find(isTimeColumn) ?? table.columns.find((c) => c.family === "boolean" || c.family === "text") ?? table.columns[0];
+  const x = table.columns.find((c) => c.family === "enum") ?? table.columns.find((c) => c.few && !c.lists) ?? table.columns.find(isTimeColumn) ?? table.columns.find((c) => c.family === "boolean" || c.family === "text") ?? table.columns[0];
   return chartSpec.parse({ type: isTimeColumn(x) ? "line" : "bar", table: table.id, x: x.name });
 };
 
 function Start({ snapshot, onPick }: { snapshot: DatabaseSnapshot; onPick: (spec: ChartSpec) => void }) {
+  const words = useTerms();
   const ideas = useMemo(() => suggestCharts(snapshot), [snapshot]);
   const tables = snapshot.tables.filter((t) => t.columns.length);
-  if (!tables.length) return <EmptyState className="h-full" icon={<ChartColumn />} title="Nothing to chart yet">This database has no tables. Create one, then refresh the schema.</EmptyState>;
+  if (!tables.length) return <EmptyState className="h-full" icon={<ChartColumn />} title="Nothing to chart yet">This database has no {words.tables}. Create one, then refresh the schema.</EmptyState>;
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-4 pb-16 pt-6 md:px-8 md:pt-12">
         <h1 className="text-xl font-semibold tracking-tight">Data Visualization</h1>
-        <p className="mt-0.5 text-sm text-ink-2">Choose a table to start from, or open a chart suggested by your schema.</p>
+        <p className="mt-0.5 text-sm text-ink-2">Choose a {words.table} to start from, or open a chart suggested by {snapshot.engine === "mongodb" ? "what your documents hold" : "your schema"}.</p>
         <div className="mt-6 max-w-sm"><TableSelect snapshot={snapshot} value={undefined} onChange={(t) => onPick(newSpec(t))} /></div>
         {ideas.length > 0 && (
           <section className="mt-10">
@@ -100,8 +104,8 @@ function Start({ snapshot, onPick }: { snapshot: DatabaseSnapshot; onPick: (spec
 }
 
 function TableSelect({ snapshot, value, onChange }: { snapshot: DatabaseSnapshot; value: string | undefined; onChange: (table: TableMeta) => void }) {
-  const { tables } = indexSnapshot(snapshot);
-  return <Select aria-label="Table" placeholder="Choose a table" value={value} onValueChange={(id) => onChange(tables.get(id)!)} options={snapshot.tables.filter((t) => t.columns.length).map((t) => ({ value: t.id, label: t.name, group: t.schema }))} />;
+  const { tables } = indexSnapshot(snapshot), words = useTerms();
+  return <Select aria-label={capital(words.table)} placeholder={`Choose a ${words.table}`} value={value} onValueChange={(id) => onChange(tables.get(id)!)} options={snapshot.tables.filter((t) => t.columns.length).map((t) => ({ value: t.id, label: t.name, group: t.schema }))} />;
 }
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div className="flex flex-col gap-1.5"><Label>{label}</Label>{children}</div>;
@@ -119,12 +123,16 @@ function TypePicker({ value, onChange, types = TYPES }: { value: ChartType; onCh
 
 function Builder({ snapshot, connectionId, spec, onChange }: { snapshot: DatabaseSnapshot; connectionId: string; spec: ChartSpec; onChange: (spec: ChartSpec | null) => void }) {
   const table = indexSnapshot(snapshot).tables.get(spec.table)!;
-  const problem = missing(spec, table);
+  const words = useTerms();
+  const problem = missing(spec, table)?.replace(/\bcolumn\b/g, words.column) ?? null;
   const sql = problem ? null : chartSql(spec, table, dialectOf(snapshot.engine));
   const x = table.columns.find((c) => c.name === spec.x);
   const time = isTimeColumn(x);
   const numbers = table.columns.filter((c) => c.family === "number");
   const slices = spec.type === "pie" || spec.type === "donut";
+  // Taking a list apart gives one line per item, so what's counted then are items.
+  const lists = listsFor(table, [spec.x, spec.agg === "count" ? null : spec.y, slices ? null : spec.group]);
+  const countable = "lists" in lists && lists.lists.length ? "list items" : words.rows;
   const patch = (change: Partial<ChartSpec>) => {
     const next = { ...spec, ...change };
     // Switching type keeps what still makes sense and repairs the rest.
@@ -140,7 +148,7 @@ function Builder({ snapshot, connectionId, spec, onChange }: { snapshot: Databas
     if (next.group === next.x) next.group = null;
     onChange(next);
   };
-  const valueName = spec.type === "scatter" ? (spec.y ?? "") : spec.agg === "count" ? "Rows" : `${{ distinct: "Distinct", sum: "Sum of", avg: "Average", median: "Median", min: "Lowest", max: "Highest" }[spec.agg]} ${spec.y}`;
+  const valueName = spec.type === "scatter" ? (spec.y ?? "") : spec.agg === "count" ? capital(countable) : `${{ distinct: "Distinct", sum: "Sum of", avg: "Average", median: "Median", min: "Lowest", max: "Highest" }[spec.agg]} ${spec.y}`;
   const title = spec.type === "scatter" ? `${spec.y} against ${spec.x}` : spec.type === "histogram" ? `Spread of ${spec.x}` : `${valueName} by ${spec.x}${spec.group && !slices ? ` and ${spec.group}` : ""}`;
   const additive = spec.agg === "count" || spec.agg === "sum";
   const toData = useCallback((r: QueryResult) => shape(spec, r.columns, r.rows), [spec]);
@@ -149,16 +157,16 @@ function Builder({ snapshot, connectionId, spec, onChange }: { snapshot: Databas
   const controls = (
     <div className="flex flex-col gap-5 p-4 lg:p-5">
       <TypePicker value={spec.type} onChange={(type) => patch({ type })} />
-      <Row label="Table"><TableSelect snapshot={snapshot} value={spec.table} onChange={(t) => onChange({ ...newSpec(t), type: ["bar", "line", "area"].includes(spec.type) ? newSpec(t).type : "bar" })} /></Row>
-      <Row label={spec.type === "histogram" ? "Number column" : spec.type === "scatter" ? "Across" : slices ? "Slice by" : "Across"}>
+      <Row label={capital(words.table)}><TableSelect snapshot={snapshot} value={spec.table} onChange={(t) => onChange({ ...newSpec(t), type: ["bar", "line", "area"].includes(spec.type) ? newSpec(t).type : "bar" })} /></Row>
+      <Row label={spec.type === "histogram" ? `Number ${words.column}` : spec.type === "scatter" ? "Across" : slices ? "Slice by" : "Across"}>
         <Select aria-label="Column across" value={spec.x} onValueChange={(v) => patch({ x: v })} options={(spec.type === "histogram" ? numbers : spec.type === "scatter" ? table.columns.filter((c) => c.family === "number" || isTimeColumn(c)) : table.columns.filter((c) => !["json", "binary"].includes(c.family))).map(columnOption)} />
         {time && !["scatter", "histogram"].includes(spec.type) && <Select aria-label="Time step" value={spec.bucket} onValueChange={(v) => patch({ bucket: v as Bucket })} options={BUCKETS.map((b) => ({ value: b, label: `By ${b}` }))} />}
       </Row>
       {spec.type === "scatter" && <Row label="Up"><Select aria-label="Column up" value={spec.y ?? undefined} onValueChange={(v) => patch({ y: v })} options={numbers.map(columnOption)} placeholder="Choose a number" /></Row>}
       {!["scatter", "histogram"].includes(spec.type) && (
         <Row label="Value">
-          <Select aria-label="Aggregation" value={spec.agg} onValueChange={(v) => patch({ agg: v as Aggregate })} options={Object.entries(AGGREGATES).filter(([k]) => !slices || k === "count" || k === "sum").map(([value, label]) => ({ value, label, disabled: value !== "count" && value !== "distinct" && !numbers.length }))} />
-          {spec.agg !== "count" && <Select aria-label="Column to aggregate" placeholder="Choose a column" value={spec.y ?? undefined} onValueChange={(v) => patch({ y: v })} options={(spec.agg === "distinct" ? table.columns : numbers).map(columnOption)} />}
+          <Select aria-label="Aggregation" value={spec.agg} onValueChange={(v) => patch({ agg: v as Aggregate })} options={Object.entries(AGGREGATES).filter(([k]) => !slices || k === "count" || k === "sum").map(([value, label]) => ({ value, label: value === "count" ? `Count of ${countable}` : label, disabled: value !== "count" && value !== "distinct" && !numbers.length }))} />
+          {spec.agg !== "count" && <Select aria-label={`${capital(words.column)} to aggregate`} placeholder={`Choose a ${words.column}`} value={spec.y ?? undefined} onValueChange={(v) => patch({ y: v })} options={(spec.agg === "distinct" ? table.columns : numbers).map(columnOption)} />}
         </Row>
       )}
       {!slices && spec.type !== "histogram" && <Row label="Split by"><Select aria-label="Split by" value={spec.group ?? NONE} onValueChange={(v) => patch({ group: v === NONE ? null : v })} options={[{ value: NONE, label: "Nothing" }, ...table.columns.filter((c) => c.name !== spec.x && ["text", "enum", "boolean", "uuid", "number"].includes(c.family)).map(columnOption)]} /></Row>}
@@ -167,11 +175,12 @@ function Builder({ snapshot, connectionId, spec, onChange }: { snapshot: Databas
     </div>
   );
   return <Stage connectionId={connectionId} title={title} subtitle={spec.table} sql={sql} problem={problem} meta={meta} controls={controls} toData={toData}
-    note={(r) => spec.type === "scatter" && r.rows.length >= SCATTER_POINTS ? `Showing ${formatNumber(SCATTER_POINTS)} rows${/TABLESAMPLE/.test(sql ?? "") ? ", sampled at random" : ""}.` : null} />;
+    note={(r) => spec.type === "scatter" && r.rows.length >= SCATTER_POINTS ? `Showing ${formatNumber(SCATTER_POINTS)} ${words.rows}${/TABLESAMPLE|\$sample/.test(sql ?? "") ? ", sampled at random" : ""}.` : null} />;
 }
 
 /** Charts any query result, chosen by column rather than by table. */
 function FromSql({ sql, connectionId, onLeave }: { sql: string; connectionId: string; onLeave: () => void }) {
+  const words = useTerms();
   const [type, setType] = useState<ChartType>("bar");
   const [choice, setChoice] = useState<{ x: string; value: string; series: string | null } | null>(null);
   const { data: result } = useChartQuery(connectionId, sql);
@@ -206,10 +215,10 @@ function FromSql({ sql, connectionId, onLeave }: { sql: string; connectionId: st
         <Row label={type === "scatter" ? "Up" : "Value"}><Select aria-label="Value column" value={at.value} onValueChange={(value) => set({ value })} options={numbers.map(columnOption)} /></Row>
         {!slices && <Row label="Split by"><Select aria-label="Split by" value={at.series ?? NONE} onValueChange={(v) => set({ series: v === NONE ? null : v })} options={[{ value: NONE, label: "Nothing" }, ...columns.filter((c) => c.name !== at.x && c.name !== at.value).map(columnOption)]} /></Row>}
       </>}
-      <Button onClick={onLeave}>Start from a table instead</Button>
+      <Button onClick={onLeave}>Start from a {words.table} instead</Button>
     </div>
   );
-  return <Stage connectionId={connectionId} title="Your query" subtitle={at ? `${at.value} by ${at.x}` : ""} sql={sql} problem={null} meta={meta} controls={controls} toData={toData} note={() => (added ? `Rows with the same ${[at?.x, !slices && at?.series].filter(Boolean).join(" and ")} are added up.` : null)} />;
+  return <Stage connectionId={connectionId} title="Your query" subtitle={at ? `${at.value} by ${at.x}` : ""} sql={sql} problem={null} meta={meta} controls={controls} toData={toData} note={() => (added ? `${capital(words.rows)} with the same ${[at?.x, !slices && at?.series].filter(Boolean).join(" and ")} are added up.` : null)} />;
 }
 
 const NO_COLUMNS: ResultColumn[] = [];
@@ -224,6 +233,7 @@ function Stage({ connectionId, title, subtitle, sql, problem, meta, controls, to
   connectionId: string; title: string; subtitle: string; sql: string | null; problem: string | null; meta: ChartMeta; controls: ReactNode;
   toData: (result: QueryResult) => ChartData | null; note: (result: QueryResult) => string | null;
 }) {
+  const words = useTerms();
   const [view, setView] = useState<"chart" | "table" | "sql">("chart");
   const [sheet, setSheet] = useState(false);
   const wide = useMedia("(min-width: 1024px)");
@@ -244,7 +254,7 @@ function Stage({ connectionId, title, subtitle, sql, problem, meta, controls, to
     if (url) Object.assign(document.createElement("a"), { href: url, download: `${file}.png` }).click();
   };
   const grid = useMemo(() => result?.columns.map((c, i) => ({ ...c, id: `${i}:${c.name}` })) ?? [], [result]);
-  const notes = [result && !query.isPlaceholderData && note(result), result?.limited && `Only the first ${formatNumber(result.rows.length)} rows are drawn.`, data && "folded" in data && data.folded > 0 && (data.kind === "category" && !["pie", "donut"].includes(meta.type) && !data.series.some((s) => s.name === "Other") ? `${plural(data.folded, "smaller group")} left out.` : `“Other” adds up ${plural(data.folded, "smaller group")}.`)].filter(Boolean);
+  const notes = [result && !query.isPlaceholderData && note(result), result?.limited && `Only the first ${formatNumber(result.rows.length)} ${words.rows} are drawn.`, data && "folded" in data && data.folded > 0 && (data.kind === "category" && !["pie", "donut"].includes(meta.type) && !data.series.some((s) => s.name === "Other") ? `${plural(data.folded, "smaller group")} left out.` : `“Other” adds up ${plural(data.folded, "smaller group")}.`)].filter(Boolean);
 
   return (
     <div className="flex h-full">
@@ -252,7 +262,7 @@ function Stage({ connectionId, title, subtitle, sql, problem, meta, controls, to
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2.5 px-4 pb-2 pt-4 md:px-6 md:pt-5">
           <div className="min-w-0 flex-1 basis-48"><h1 className="truncate text-lg font-semibold tracking-tight">{title}</h1><p className="truncate text-xs text-ink-2">{subtitle}</p></div>
-          <Segmented aria-label="Show as" value={view} onValueChange={setView} items={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }, { value: "sql", label: "SQL" }]} />
+          <Segmented aria-label="Show as" value={view} onValueChange={setView} items={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }, { value: "sql", label: capital(words.query) }]} />
           <div className="flex items-center gap-1.5">
             {!wide && <Button size="sm" onClick={() => setSheet(true)}><SlidersHorizontal /> Edit</Button>}
             <Menu>
@@ -267,14 +277,14 @@ function Stage({ connectionId, title, subtitle, sql, problem, meta, controls, to
         <div className={cn("relative min-h-0 flex-1 transition-opacity", query.isPlaceholderData && "opacity-55")}>
           {problem ? <EmptyState className="h-full" icon={<ChartColumn />} title={problem} action={!wide && <Button onClick={() => setSheet(true)}>Edit chart</Button>} />
             : query.isError ? <ErrorState className="h-full" title="The chart's query failed" onRetry={() => void query.refetch()}>{errorMessage(query.error)}</ErrorState>
-            : view === "sql" ? <div className="h-full overflow-auto px-4 pb-6 md:px-6"><div className="relative rounded-lg border border-line bg-canvas"><SqlCode sql={sql!} className="p-4" /><CopyButton value={sql!} label="Copy SQL" className="absolute right-2 top-2" /></div><Button asChild size="sm" className="mt-3"><Link href={`/db/${connectionId}/sql?${new URLSearchParams({ new: "1", sql: sql! })}`}><SquareTerminal /> Open in SQL Playground</Link></Button></div>
+            : view === "sql" ? <div className="h-full overflow-auto px-4 pb-6 md:px-6"><div className="relative rounded-lg border border-line bg-canvas"><SqlCode sql={sql!} className="p-4" /><CopyButton value={sql!} label={`Copy ${words.query}`} className="absolute right-2 top-2" /></div><Button asChild size="sm" className="mt-3"><Link href={`/db/${connectionId}/sql?${new URLSearchParams({ new: "1", sql: sql! })}`}><SquareTerminal /> Open in {words.query === "SQL" ? "SQL Playground" : "Playground"}</Link></Button></div>
             : !result || !show ? <div className="h-full px-4 md:px-6"><ChartSkeleton /></div>
-            : view === "table" ? <div className="h-full border-t border-line"><DataGrid label={title} columns={grid} rows={result.rows} empty={<EmptyState title="No rows" />} /></div>
+            : view === "table" ? <div className="h-full border-t border-line"><DataGrid label={title} columns={grid} rows={result.rows} empty={<EmptyState title={`No ${words.rows}`} />} /></div>
             : !show.data ? <EmptyState className="h-full" icon={<ChartColumn />} title="This result can't be charted">A chart needs at least one number column and one more column to place it by.</EmptyState>
-            : empty ? <EmptyState className="h-full" icon={<ChartColumn />} title="No values to draw">{show.data.kind === "bins" ? "Every value in this column is the same, or the column is empty." : "The query ran, and nothing matched."}</EmptyState>
+            : empty ? <EmptyState className="h-full" icon={<ChartColumn />} title="No values to draw">{show.data.kind === "bins" ? `Every value in this ${words.column} is the same, or there are none.` : "The query ran, and nothing matched."}</EmptyState>
             : <div className="absolute inset-0 px-4 pb-3 md:px-6"><ChartView data={show.data} meta={show.meta} label={`${title}. Switch to Table for the exact values.`} chartRef={chart} /></div>}
         </div>
-        <p role="status" className="tnum flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 border-t border-line px-4 py-1.5 text-xs text-ink-3 md:px-6">{query.isFetching ? "Running the query…" : result && !problem ? <><span>{plural(result.rows.length, "row")} in {formatDuration(result.durationMs)}</span>{notes.map((n) => <span key={String(n)} className="text-ink-2">{n}</span>)}</> : null}</p>
+        <p role="status" className="tnum flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 border-t border-line px-4 py-1.5 text-xs text-ink-3 md:px-6">{query.isFetching ? "Running the query…" : result && !problem ? <><span>{plural(result.rows.length, words.query === "SQL" ? "row" : "result")} in {formatDuration(result.durationMs)}</span>{notes.map((n) => <span key={String(n)} className="text-ink-2">{n}</span>)}</> : null}</p>
       </div>
       {!wide && <Sheet open={sheet} onOpenChange={setSheet} title="Edit chart">{controls}</Sheet>}
     </div>

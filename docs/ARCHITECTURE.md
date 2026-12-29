@@ -31,21 +31,23 @@ flowchart LR
 1. `authed()` in `src/server/http/handler.ts` wraps every data route. It rejects cross-site requests, finds the session, applies the rate limit and validates the body.
 2. The route calls a service. Services load a connection only through `ownedConnection()`, which treats someone else's connection as missing.
 3. The service asks for the connection's adapter. Adapters are kept open and closed after 5 idle minutes.
-4. The adapter runs SQL through an executor, which is a network pool, the sample worker or a SQLite helper process.
+4. The adapter runs queries through an executor, which is a network pool, the sample worker or a SQLite helper process.
 5. Errors become an `AppError` with a code and a sentence that is safe to show. Anything unexpected is logged on the server and returned as a general message.
 
 ## The snapshot
 
-Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/metadata.ts`): tables, columns, keys, indexes and view dependencies. The sidebar, search, diagram, designer and SQL completion all work from this one object, so they always agree. It's cached on the server until someone refreshes it or runs a statement that changes the structure through Quarry.
+Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/metadata.ts`): tables, columns, keys, indexes and view dependencies. The sidebar, search, diagram, designer and completion all work from this one object, so they always agree. It's cached on the server until someone refreshes it or runs a statement that changes the structure through Quarry.
 
 ## Adding an engine
 
 1. Create `src/server/adapters/<engine>` and implement `DatabaseAdapter` from `src/server/adapters/types.ts`.
 2. Add one line to `src/server/adapters/registry.ts`.
 3. Set `available: true` for the engine in `src/shared/engines.ts`. Until then the form shows it as Planned.
-4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode. Servers that speak MySQL's SQL run `tests/mysql-suite.ts` instead, and SQLite has `tests/sqlite.test.ts` and `tests/sqlite-safety.test.ts`.
+4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode. Servers that speak MySQL's SQL run `tests/mysql-suite.ts` instead, and SQLite and MongoDB have two files each: `tests/sqlite.test.ts` and `tests/mongodb.test.ts`, with a `-safety` file next to them.
 
-Outside the adapter, the code that differs between engines takes a `Dialect` (`src/shared/sql.ts`), which is `postgres`, `mysql` or `sqlite`. It covers splitting and classifying scripts, quoting, chart queries (`src/shared/chart.ts`, `src/shared/chart-mysql.ts`, `src/shared/chart-sqlite.ts`), the schema designer (`src/shared/design.ts`) and completion (`src/features/sql/completion.ts`). An engine that speaks another kind of SQL needs a new dialect in each of those. MongoDB also needs a different query editor, because it doesn't use SQL.
+Outside the adapter, the code that differs between engines takes a `Dialect` (`src/shared/sql.ts`), which is `postgres`, `mysql`, `sqlite` or `mongo`. It covers splitting and classifying scripts, quoting, chart queries (`src/shared/chart.ts` and a `chart-*.ts` for each other dialect), the schema designer (`src/shared/design.ts`, `src/shared/design-mongo.ts`) and completion (`src/features/sql/completion.ts`, `completion-mongo.ts`). An engine that speaks another kind of SQL needs a new dialect in each of those.
+
+The words on screen, such as table or collection, come from `src/shared/terms.ts`. Components read them with `useTerms()`.
 
 ### How MySQL differs from PostgreSQL
 
@@ -85,6 +87,21 @@ There is no server. The database is a file on the machine Quarry runs on, so ope
 - **Row counts:** there is no estimate to read, so rows are counted up to 200,000. Above that, the row numbers or the result of an earlier `ANALYZE` give an estimate.
 - **Known limits:** searching ignores capitals only for the letters A to Z. A table of an extension that isn't built in, such as SpatiaLite, is listed without columns. Encrypted files don't open. While a long export reads a file that doesn't use write-ahead logging, other programs have to wait before they can write to it.
 
+### How MongoDB differs
+
+There is no SQL, no fixed structure and no foreign key. The snapshot has the same shape as for the other engines, but Quarry has to work out more of it.
+
+- **Queries:** the editor takes the MongoDB shell's way of writing. `src/shared/mongo/parse.ts` reads one statement into data and never evaluates it, so a query can't run code in Quarry. `classify.ts` lists the methods and commands that are known, and everything else is refused by name.
+- **Reading only:** MongoDB has no read-only session, so this rests on that list. `$out` and `$merge` count as writes wherever they are in a pipeline. The server reads each statement again and doesn't rely on what the browser made of it.
+- **Fields:** `introspect.ts` reads up to 500 random documents and the 20 newest of each collection (fewer random ones when documents are large), and the `$jsonSchema` rules. A field inside an object is a column with `nested: true` and a name such as `ship_to.city`. Reading stops at 5 levels and 600 fields, and after 30 seconds the remaining collections are listed with what their rules say.
+- **Relationships:** ids from the sample are looked up in the collections they could belong to, and only what is found becomes a relationship. An id made by MongoDB is unique everywhere, so one hit is enough. For numbers and text, the field's name has to fit as well. `RelationMeta.found` says how many were checked and matched.
+- **Several servers:** a replica set can be typed as a list, or found through DNS (`mongodb+srv`). Quarry checks and dials those addresses only, asks each which one is the primary, and never follows an address that a server suggests.
+- **Signing in:** passwords work (SCRAM). Certificates, LDAP, AWS, OIDC and Kerberos don't. When no sign-in database is given, `admin` is tried first and then the opened database.
+- **Stopping a query:** the executor keeps a timer. When it runs out, or someone cancels, it ends the statement's session with `killSessions`. The server gets the same limit as `maxTimeMS`, in case that message doesn't arrive.
+- **Writing:** a statement changes one document after another, without a transaction around them. Changing the rules of an existing collection (`collMod`) needs the role `dbAdmin`.
+- **Values:** the driver hands over the stored types, so `Int64` and `Decimal128` stay exact. JSON exports are in MongoDB's Extended JSON, which keeps the types.
+- **Versions:** 5.0 is the oldest that works. The tests have run against 5.0.33, 7.0.39 and 8.0.40, the last one also as a replica set. To try another server that holds the sample data, set `MONGODB_TEST_PORT`.
+
 ## Security
 
 | Risk | What Quarry does |
@@ -94,10 +111,10 @@ There is no server. The database is a file on the machine Quarry runs on, so ope
 | Using Quarry to probe a network | The host is resolved once, every address is checked, and Quarry dials the address it checked. Link-local and cloud metadata addresses are always refused; private ones are refused in production unless allowed |
 | Using a SQLite connection to read other files | One folder, with links followed before the check. Messages don't say where files are, or whether one exists outside the folder. `ATTACH`, `VACUUM INTO` and `PRAGMA database_list` are refused |
 | Redirecting a stored password | Changing a connection's host or port requires the password again |
-| Unwanted writes | Read-only transactions by default, and SQLite files opened read-only. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
-| SQL injection | Values are always parameters, and names are checked against the snapshot and quoted. The driver accepts one statement at a time |
+| Unwanted writes | Read-only transactions by default, SQLite files opened read-only, and for MongoDB a list of statements that only read. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
+| Injection | In SQL, values are always parameters, and names are checked against the snapshot and quoted. The driver accepts one statement at a time. In MongoDB filters, a value is only ever a value: a name that begins with `$` is refused |
 | Runaway queries | Time limits on every statement, row limits on results, four connections per pool (three for a SQLite file), and real cancellation where the query runs |
-| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB. A SQLite file is opened again for each session |
+| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB. A SQLite file is opened again for each session, and MongoDB keeps no settings in a session |
 | Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served from Quarry, not a CDN |
 
 Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `QUARRY_TRUST_PROXY`, everyone shares one sign-in rate limit, because Quarry can't tell visitors apart.
@@ -109,7 +126,7 @@ Known limits: `prefer` and `require` SSL modes encrypt the connection but don't 
 - **Long values:** cells are cut to 1,000 characters in the grid. The full value loads when you open the row.
 - **Export:** rows are streamed through a cursor, so an export doesn't have to fit in memory.
 - **Diagrams:** layout runs in a worker. Above 60 tables, related tables are grouped into clusters and only relationships inside a cluster get routed lines.
-- **3D and the SQL editor:** both load only when opened.
+- **3D and the query editor:** both load only when opened.
 
 ## Main choices
 

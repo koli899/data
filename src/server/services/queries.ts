@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, like, lte, type SQL } from "drizzle-orm";
 import type { HistoryEntry, QueryResult, QuerySpec, SavedQuery } from "@/shared/query";
-import { classify, dialectOf, redactSecrets, splitStatements } from "@/shared/sql";
+import { changesSchema, classify, dialectOf, redactSecrets, splitStatements } from "@/shared/sql";
 import type { EngineId } from "@/shared/metadata";
 import { db } from "../db/client";
 import { queryHistory, savedQueries } from "../db/schema";
@@ -53,7 +53,7 @@ export async function runQuery(userId: string, connectionId: string, spec: Query
     record({ status: "ok", error: null, rowCount: result.affected ?? (kind.readOnly ? result.rows.length : null) });
     if (spec.mode === "write" && !kind.readOnly) {
       audit({ userId, action: "query.write", target: connectionId, detail: kind.verb, ip });
-      if (/^(create|alter|drop|comment|truncate|rename)$/.test(kind.verb)) forgetSnapshot(connectionId);
+      if (changesSchema(kind.verb, dialect)) forgetSnapshot(connectionId);
     }
     return result;
   } catch (error) {

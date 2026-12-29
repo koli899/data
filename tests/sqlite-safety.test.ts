@@ -288,9 +288,9 @@ describe("saved connections", () => {
     expect(await services.testSettings("ana", settings)).toMatchObject({ state: "connected" });
     expect(await services.testSettings("ana", { ...settings, database: "../data/quarry.db" })).toMatchObject({ state: "file_outside" });
     const [first] = services.listConnections("ana").filter((c) => c.engine === "sqlite");
-    const next = services.cloneForDatabase("ana", first.id, "shop.db");
+    const next = await services.cloneForDatabase("ana", first.id, "shop.db");
     expect(next).toMatchObject({ engine: "sqlite", database: "shop.db", name: "shop.db", allowWrites: false });
-    expect(services.cloneForDatabase("ana", first.id, "shop.db").id).toBe(next.id);
+    expect((await services.cloneForDatabase("ana", first.id, "shop.db")).id).toBe(next.id);
     // Someone else's connection doesn't exist for you.
     await expect(services.checkConnection("bob", first.id)).rejects.toMatchObject({ code: "not_found" });
   });

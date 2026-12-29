@@ -4,6 +4,7 @@ import "@xyflow/react/base.css";
 import { useReducedMotion } from "motion/react";
 import { CircleQuestionMark, Maximize, Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useTerms } from "@/components/db/terms";
 import { Button } from "@/components/ui/button";
 import { ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/menu";
@@ -32,6 +33,7 @@ export function Canvas({ graph, storageKey, regions, onExpand, cameraRef, panelO
   graph: Graph; storageKey: string | null; regions: boolean; onExpand: (id: string) => void;
   cameraRef: React.RefObject<CameraApi | null>; panelOpen: boolean; children?: ReactNode;
 }) {
+  const words = useTerms();
   const [scene, setScene] = useState<Scene | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -174,7 +176,7 @@ export function Canvas({ graph, storageKey, regions, onExpand, cameraRef, panelO
     onNodeDragStop: (_, __, dragged) => { const key = latest.current.storageKey; if (key) place(key, Object.fromEntries(dragged.map((n) => [n.id, n.position]))); },
   }), [place]);
 
-  if (failed) return <ErrorState className="h-full" title="The layout couldn't be computed" onRetry={() => setAttempt((n) => n + 1)}>Try again, or hide some tables first.</ErrorState>;
+  if (failed) return <ErrorState className="h-full" title="The layout couldn't be computed" onRetry={() => setAttempt((n) => n + 1)}>Try again, or hide some {words.tables} first.</ErrorState>;
 
   return (
     <div className={cn("absolute inset-0", far && "lod-far", scene?.epoch === 1 && "diagram-intro", settling && "diagram-settle")} onKeyDown={onKeyDown}>
@@ -243,14 +245,15 @@ function CameraControls({ onFit }: { onFit: () => void }) {
 }
 
 function Legend() {
+  const words = useTerms();
   const row = (label: string, art: ReactNode) => (
     <li className="flex items-center gap-3 text-xs text-ink-2"><svg width="44" height="14" viewBox="0 0 44 14" fill="none" stroke="var(--ink-2)" strokeWidth="1.4" className="shrink-0">{art}</svg>{label}</li>
   );
   return (
     <ul className="flex flex-col gap-2">
-      {row("Many rows on this side", <path d="M0 2l10 5-10 5M0 7h44" />)}
-      {row("Exactly one row", <path d="M0 7h44M6 2v10M11 2v10" />)}
-      {row("None, or one row", <><path d="M0 7h44M6 2v10" /><circle cx="13" cy="7" r="3" fill="var(--raised)" /></>)}
+      {row(`Many ${words.rows} on this side`, <path d="M0 2l10 5-10 5M0 7h44" />)}
+      {row(`Exactly one ${words.row}`, <path d="M0 7h44M6 2v10M11 2v10" />)}
+      {row(`None, or one ${words.row}`, <><path d="M0 7h44M6 2v10" /><circle cx="13" cy="7" r="3" fill="var(--raised)" /></>)}
       {row("A view reads from this", <path d="M0 7h44" strokeDasharray="5 4" />)}
     </ul>
   );

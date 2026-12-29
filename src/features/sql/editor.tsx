@@ -7,7 +7,8 @@ import { useResolvedTheme } from "@/components/theme";
 import type { DatabaseSnapshot } from "@/shared/metadata";
 import { dialectOf, lineAndColumn, splitStatements, type Dialect } from "@/shared/sql";
 import type { Failure } from "@/stores/sql";
-import { complete } from "./completion";
+import { complete, type Suggestion } from "./completion";
+import { completeShell } from "./completion-mongo";
 
 loader.config({ paths: { vs: "/vendor/vs" } });
 
@@ -17,7 +18,7 @@ export type EditorHandle = { statement: () => { text: string; start: number } | 
 /** The provider is registered once for the page and reads whichever schema is on screen. */
 let current: DatabaseSnapshot | null = null;
 const split = (sql: string) => splitStatements(sql, current ? dialectOf(current.engine) : "postgres");
-const LANGUAGE: Record<Dialect, string> = { postgres: "pgsql", mysql: "mysql", sqlite: "sql" };
+const LANGUAGE: Record<Dialect, string> = { postgres: "pgsql", mysql: "mysql", sqlite: "sql", mongo: "mongo" };
 let registered = false;
 
 /** Words Postgres doesn't reserve, so Monaco's grammar leaves them plain. They read as keywords all the same. */
@@ -27,15 +28,28 @@ async function extendGrammar(monaco: Api) {
   const language = (await entry?.loader?.())?.language;
   if (language && Array.isArray(language.keywords)) monaco.languages.setMonarchTokensProvider("pgsql", { ...language, keywords: [...language.keywords, ...MORE_KEYWORDS] });
 }
+/** MongoDB's shell is written like JavaScript, but Monaco's JavaScript comes with a checker that would complain about it. So only the colours are borrowed. */
+const OPERATORS = "$match $group $sort $project $limit $skip $unwind $lookup $set $unset $count $sample $facet $out $merge $unionWith $setWindowFields $bucket $bucketAuto $sortByCount $replaceRoot $replaceWith $graphLookup $addFields $eq $ne $gt $gte $lt $lte $in $nin $exists $type $regex $options $elemMatch $size $all $not $and $or $nor $expr $text $search $sum $avg $min $max $first $last $push $addToSet $inc $pull $rename $setOnInsert $dateTrunc $dateToString $cond $ifNull $toString $toDate $toDouble $round $add $subtract $multiply $divide $concat $literal $map $filter $documentNumber".split(" ");
+async function addShell(monaco: Api) {
+  monaco.languages.register({ id: "mongo" });
+  type Loaded = { conf: Monaco.languages.LanguageConfiguration; language: Monaco.languages.IMonarchLanguage };
+  const entry = monaco.languages.getLanguages().find((l) => l.id === "javascript") as { loader?: () => Promise<Loaded> } | undefined;
+  const loaded = await entry?.loader?.();
+  if (!loaded) return;
+  monaco.languages.setMonarchTokensProvider("mongo", { ...loaded.language, keywords: ["true", "false", "null", "new", "db", "show", ...OPERATORS] });
+  monaco.languages.setLanguageConfiguration("mongo", { ...loaded.conf, wordPattern: /[\w$]+/ });
+}
 const plainBrackets = (color: string) => Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`editorBracketHighlight.foreground${n}`, color]));
 
 function setup(monaco: Api) {
   if (registered) return;
   registered = true;
   void extendGrammar(monaco).catch(() => {});
+  void addShell(monaco).catch(() => {});
   const rules = (key: string, str: string, num: string, comment: string) => [
     { token: "keyword", foreground: key, fontStyle: "bold" }, { token: "operator.sql", foreground: key, fontStyle: "bold" }, { token: "string", foreground: str }, { token: "number", foreground: num },
     { token: "comment", foreground: comment }, { token: "predefined.sql", foreground: str }, { token: "string.sql", foreground: str }, { token: "number.sql", foreground: num }, { token: "comment.sql", foreground: comment },
+    { token: "type.identifier.js", foreground: str }, { token: "regexp", foreground: str },
   ];
   monaco.editor.defineTheme("quarry-light", {
     base: "vs", inherit: true, rules: rules("22292b", "0b7466", "a8521b", "6c7678"),
@@ -46,8 +60,21 @@ function setup(monaco: Api) {
     colors: { ...plainBrackets("#b9c3c4"), "editor.background": "#131819", "editor.foreground": "#b9c3c4", "editorLineNumber.foreground": "#566163", "editorLineNumber.activeForeground": "#b9c3c4", "editor.lineHighlightBackground": "#191f20", "editor.lineHighlightBorder": "#00000000", "editor.selectionBackground": "#21473f", "editorCursor.foreground": "#57c4b0", "editorSuggestWidget.background": "#1b2122", "editorSuggestWidget.border": "#2c3536", "editorSuggestWidget.selectedBackground": "#283031", "editorSuggestWidget.selectedForeground": "#ffffff", "editorSuggestWidget.highlightForeground": "#57c4b0", "editorSuggestWidget.focusHighlightForeground": "#57c4b0", "editorWidget.border": "#2c3536" },
   });
   const K = monaco.languages.CompletionItemKind;
-  const kinds = { table: K.Struct, column: K.Field, schema: K.Module, keyword: K.Keyword, function: K.Function, join: K.Reference };
-  monaco.languages.registerCompletionItemProvider(Object.values(LANGUAGE), {
+  const kinds = { table: K.Struct, column: K.Field, schema: K.Module, keyword: K.Keyword, function: K.Function, join: K.Reference, operator: K.Operator };
+  const item = (s: Suggestion, range: Monaco.IRange) => ({
+    label: { label: s.label, description: s.detail }, insertText: s.insert, kind: kinds[s.kind], range, sortText: `${s.rank.toFixed(4).padStart(8, "0")}${s.label}`,
+    insertTextRules: s.kind === "function" || s.kind === "operator" ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
+  });
+  monaco.languages.registerCompletionItemProvider("mongo", {
+    triggerCharacters: [".", "$", '"', "{"],
+    provideCompletionItems(model, position) {
+      if (!current) return { suggestions: [] };
+      const { items, typed } = completeShell(current, model.getValue(), model.getOffsetAt(position));
+      const range = new monaco.Range(position.lineNumber, position.column - typed, position.lineNumber, position.column);
+      return { suggestions: items.map((s) => ({ ...item(s, range), filterText: s.label })) };
+    },
+  });
+  monaco.languages.registerCompletionItemProvider(Object.values(LANGUAGE).filter((l) => l !== "mongo"), {
     triggerCharacters: [".", " "],
     provideCompletionItems(model, position) {
       if (!current) return { suggestions: [] };
@@ -58,11 +85,7 @@ function setup(monaco: Api) {
       const word = model.getWordUntilPosition(position);
       const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
       return {
-        suggestions: complete(current, model.getValue(), offset).map((s) => ({
-          label: { label: s.label, description: s.detail }, insertText: s.insert, kind: kinds[s.kind], range,
-          sortText: `${s.rank.toFixed(4).padStart(8, "0")}${s.label}`, filterText: s.kind === "join" ? "" : s.label,
-          insertTextRules: s.kind === "function" ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
-        })),
+        suggestions: complete(current, model.getValue(), offset).map((s) => ({ ...item(s, range), filterText: s.kind === "join" ? "" : s.label })),
       };
     },
   });
@@ -145,8 +168,8 @@ export function SqlEditor({ tabId, value, onChange, snapshot, failure, onRun, on
         fontFamily: '"Geist Mono Variable", ui-monospace, monospace', fontSize: 13, lineHeight: 21, minimap: { enabled: false }, scrollBeyondLastLine: false, automaticLayout: true,
         padding: { top: 12, bottom: 12 }, lineNumbersMinChars: 3, lineDecorationsWidth: 14, folding: false, glyphMargin: false, renderLineHighlight: "line", renderLineHighlightOnlyWhenFocus: true,
         overviewRulerLanes: 0, hideCursorInOverviewRuler: true, overviewRulerBorder: false, scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
-        wordWrap: "on", tabSize: 2, quickSuggestions: { other: true, strings: false, comments: false }, suggest: { showWords: false, preview: false }, wordBasedSuggestions: "off", fixedOverflowWidgets: true,
-        accessibilitySupport: "auto", ariaLabel: "SQL editor. Press Control or Command and Enter to run.", occurrencesHighlight: "off", contextmenu: false, stickyScroll: { enabled: false }, bracketPairColorization: { enabled: false }, unicodeHighlight: { ambiguousCharacters: false },
+        wordWrap: "on", tabSize: 2, quickSuggestions: { other: true, strings: snapshot.engine === "mongodb", comments: false }, suggest: { showWords: false, preview: false }, wordBasedSuggestions: "off", fixedOverflowWidgets: true,
+        accessibilitySupport: "auto", ariaLabel: `${snapshot.engine === "mongodb" ? "Query" : "SQL"} editor. Press Control or Command and Enter to run.`, occurrencesHighlight: "off", contextmenu: false, stickyScroll: { enabled: false }, bracketPairColorization: { enabled: false }, unicodeHighlight: { ambiguousCharacters: false },
       }}
     />
   );

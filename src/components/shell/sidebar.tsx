@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { Mark } from "@/components/brand";
+import { useTerms } from "@/components/db/terms";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { errorMessage } from "@/lib/api";
@@ -13,15 +14,15 @@ import { useRefreshSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/shared/brand";
 import { useUi } from "@/stores/ui";
-import { isActive, NAV, SETTINGS, type NavItem } from "./nav";
-import { SchemaTree } from "./schema-tree";
+import { isActive, NAV, navLabel, SETTINGS, type NavItem } from "./nav";
+import { SchemaTree, treeLabel } from "./schema-tree";
 
 export function NavLink({ item, collapsed, connectionId, onNavigate }: { item: NavItem; collapsed?: boolean; connectionId?: string; onNavigate?: () => void }) {
   const active = isActive(item, usePathname());
   const unavailable = item.needsConnection && !connectionId;
-  const Icon = item.icon;
+  const Icon = item.icon, label = navLabel(item, useTerms());
   return (
-    <Tooltip label={unavailable ? `${item.label}: add a connection first` : item.label} side="right" disabled={!collapsed && !unavailable}>
+    <Tooltip label={unavailable ? `${label}: add a connection first` : label} side="right" disabled={!collapsed && !unavailable}>
       <Link
         href={item.href(connectionId)}
         onClick={onNavigate}
@@ -34,7 +35,7 @@ export function NavLink({ item, collapsed, connectionId, onNavigate }: { item: N
       >
         {active && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-md bg-active" transition={{ type: "spring", stiffness: 600, damping: 46 }} />}
         <Icon className={cn("relative size-4 shrink-0", active ? "text-ink" : "text-ink-3")} strokeWidth={active ? 2.1 : 1.8} />
-        <span className={cn("relative truncate transition-opacity duration-150", collapsed && "opacity-0")}>{item.label}</span>
+        <span className={cn("relative truncate transition-opacity duration-150", collapsed && "opacity-0")}>{label}</span>
       </Link>
     </Tooltip>
   );
@@ -47,6 +48,7 @@ export function Sidebar() {
   const wide = useMedia("(min-width: 1024px)");
   const collapsed = stored || !wide;
   const { connection } = useActiveConnection();
+  const browse = `Browse ${useTerms().tables}`;
 
   return (
     <aside
@@ -73,8 +75,8 @@ export function Sidebar() {
       {connection && !collapsed ? <TreeSection connectionId={connection.id} /> : <div className="flex-1" />}
       <div className="flex shrink-0 flex-col gap-px border-t border-line p-2">
         {collapsed && (
-          <Tooltip label={wide ? "Expand sidebar" : "Browse tables"} keys={wide ? ["mod", "B"] : undefined} side="right">
-            <Button variant="ghost" className="w-full justify-start px-2" onClick={() => (wide ? toggle() : setNav(true))} aria-label={wide ? "Expand sidebar" : "Browse tables"}>
+          <Tooltip label={wide ? "Expand sidebar" : browse} keys={wide ? ["mod", "B"] : undefined} side="right">
+            <Button variant="ghost" className="w-full justify-start px-2" onClick={() => (wide ? toggle() : setNav(true))} aria-label={wide ? "Expand sidebar" : browse}>
               <PanelLeft className="text-ink-3" />
             </Button>
           </Tooltip>
@@ -87,14 +89,15 @@ export function Sidebar() {
 
 function TreeSection({ connectionId }: { connectionId: string }) {
   const refresh = useRefreshSnapshot(connectionId);
+  const words = useTerms(), tree = treeLabel(words);
   return (
-    <section aria-label="Schemas" className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line pt-2">
+    <section aria-label={tree} className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line pt-2">
       <div className="flex items-center justify-between pb-1 pl-4 pr-2">
-        <h2 className="text-xs font-medium text-ink-3">Schemas</h2>
+        <h2 className="text-xs font-medium text-ink-3">{tree}</h2>
         <Tooltip label="Refresh schema">
           <Button
             variant="ghost" size="icon-sm" className="size-6" aria-label="Refresh schema" disabled={refresh.isPending}
-            onClick={() => refresh.mutate(undefined, { onSuccess: (s) => toast.success(`Schema refreshed: ${s.tables.length} tables and views`), onError: (e) => toast.error(errorMessage(e)) })}
+            onClick={() => refresh.mutate(undefined, { onSuccess: (s) => toast.success(`Schema refreshed: ${s.tables.length} ${words.tables} and views`), onError: (e) => toast.error(errorMessage(e)) })}
           >
             <RefreshCw className={cn(refresh.isPending && "animate-spin")} />
           </Button>
