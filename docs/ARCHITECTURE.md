@@ -10,6 +10,7 @@ flowchart LR
   S --> A[Adapter]
   A -->|address checked first| D[(Your database)]
   A --> W[Sample database<br/>in a worker thread]
+  A -->|path checked first| P[Helper process] --> F[(SQLite file)]
 ```
 
 ## Where things live
@@ -22,7 +23,7 @@ flowchart LR
 | `src/shared` | Types, validation and pure functions used on both sides |
 | `src/server` | Everything that must stay on the server. Files import `server-only`, so using one in the browser breaks the build |
 | `src/stores` | Interface preferences kept in the browser. No credentials or rows |
-| `sample` | The sample database's schema and data, and the worker that runs it |
+| `sample` | The sample database's schema and data for each engine, and the worker that runs the built-in one |
 | `drizzle` | Migrations for Quarry's own database, applied when the server first uses it |
 
 ## How a request runs
@@ -30,7 +31,7 @@ flowchart LR
 1. `authed()` in `src/server/http/handler.ts` wraps every data route. It rejects cross-site requests, finds the session, applies the rate limit and validates the body.
 2. The route calls a service. Services load a connection only through `ownedConnection()`, which treats someone else's connection as missing.
 3. The service asks for the connection's adapter. Adapters are kept open and closed after 5 idle minutes.
-4. The adapter runs SQL through an executor, which is either a network pool or the sample worker.
+4. The adapter runs SQL through an executor, which is a network pool, the sample worker or a SQLite helper process.
 5. Errors become an `AppError` with a code and a sentence that is safe to show. Anything unexpected is logged on the server and returned as a general message.
 
 ## The snapshot
@@ -42,9 +43,9 @@ Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/
 1. Create `src/server/adapters/<engine>` and implement `DatabaseAdapter` from `src/server/adapters/types.ts`.
 2. Add one line to `src/server/adapters/registry.ts`.
 3. Set `available: true` for the engine in `src/shared/engines.ts`. Until then the form shows it as Planned.
-4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode. Servers that speak MySQL's SQL also run `tests/mysql-suite.ts`.
+4. Run `tests/adapter-suite.ts` against it. The suite is the contract: paging, sorting, filters, exact values, limits, cancellation and refusal to write in read mode. Servers that speak MySQL's SQL run `tests/mysql-suite.ts` instead, and SQLite has `tests/sqlite.test.ts` and `tests/sqlite-safety.test.ts`.
 
-Outside the adapter, the code that differs between engines takes a `Dialect` (`src/shared/sql.ts`), which is `postgres` or `mysql`. It covers splitting and classifying scripts, quoting, chart queries (`src/shared/chart.ts`, `src/shared/chart-mysql.ts`), the schema designer (`src/shared/design.ts`) and completion (`src/features/sql/completion.ts`). An engine that speaks another kind of SQL needs a new dialect in each of those. MongoDB also needs a different query editor, because it doesn't use SQL.
+Outside the adapter, the code that differs between engines takes a `Dialect` (`src/shared/sql.ts`), which is `postgres`, `mysql` or `sqlite`. It covers splitting and classifying scripts, quoting, chart queries (`src/shared/chart.ts`, `src/shared/chart-mysql.ts`, `src/shared/chart-sqlite.ts`), the schema designer (`src/shared/design.ts`) and completion (`src/features/sql/completion.ts`). An engine that speaks another kind of SQL needs a new dialect in each of those. MongoDB also needs a different query editor, because it doesn't use SQL.
 
 ### How MySQL differs from PostgreSQL
 
@@ -70,6 +71,20 @@ One adapter serves both, and they share the `mysql` dialect. `flavor.ts` holds h
 - **Signing in:** passwords work. The `ed25519`, `parsec`, PAM and socket methods don't.
 - **Versions:** 10.5 is the oldest that works. The tests have run against 10.5.4, 10.11, 11.8 and 12.3. To try another server, set `MARIADB_TEST_PORT`.
 
+### How SQLite differs
+
+There is no server. The database is a file on the machine Quarry runs on, so opening one is about paths instead of addresses.
+
+- **Which files open:** only those inside `QUARRY_SQLITE_DIR`. `files.ts` follows every link first and checks where it ends, so neither `..` nor a link leads out. Quarry's own database is refused wherever the folder is. The check runs again for each session.
+- **A process of its own:** SQLite runs inside the program that uses it, and the driver can't interrupt a query. So `child.mjs` runs in a helper process, and a query that has to stop is ended by ending that process. It also means a damaged file can't take Quarry down. Helpers don't receive the encryption key. At most 12 run at a time, and idle ones end after a minute.
+- **Reading only:** the file is opened read-only. That protects the file but not its surroundings, because `ATTACH` could open another file and `VACUUM INTO` could write one. The helper asks SQLite what a statement does and refuses those two, in write mode as well.
+- **Writing:** each statement runs and is saved on its own. After a change that was cut off, the file is opened once more so SQLite can undo what was half done.
+- **Types:** a declared type is only a hint. `introspect.ts` looks at 50 rows per table to find dates, JSON, and dates kept as seconds or milliseconds (`ColumnMeta.epoch`). `CHECK (status IN (...))` is read as a list of choices.
+- **Definitions:** SQLite keeps the text of each `CREATE` statement, so tables, indexes and triggers are shown as they were written. `ddl.ts` reads constraint names, checks and the tables behind a view from that text.
+- **Schema designer:** foreign keys are part of `CREATE TABLE`, because SQLite can't add one to an existing column. The designer says so before it writes any SQL.
+- **Row counts:** there is no estimate to read, so rows are counted up to 200,000. Above that, the row numbers or the result of an earlier `ANALYZE` give an estimate.
+- **Known limits:** searching ignores capitals only for the letters A to Z. A table of an extension that isn't built in, such as SpatiaLite, is listed without columns. Encrypted files don't open. While a long export reads a file that doesn't use write-ahead logging, other programs have to wait before they can write to it.
+
 ## Security
 
 | Risk | What Quarry does |
@@ -77,11 +92,12 @@ One adapter serves both, and they share the `mysql` dialect. `flavor.ts` holds h
 | Stolen data directory | Passwords are encrypted with AES-256-GCM. The connection's id is part of the encryption, so a value copied to another row can't be decrypted. The key lives outside the database |
 | Credentials reaching the browser | `ConnectionDto` has no password field. Saved history masks passwords found in SQL |
 | Using Quarry to probe a network | The host is resolved once, every address is checked, and Quarry dials the address it checked. Link-local and cloud metadata addresses are always refused; private ones are refused in production unless allowed |
+| Using a SQLite connection to read other files | One folder, with links followed before the check. Messages don't say where files are, or whether one exists outside the folder. `ATTACH`, `VACUUM INTO` and `PRAGMA database_list` are refused |
 | Redirecting a stored password | Changing a connection's host or port requires the password again |
-| Unwanted writes | Read-only transactions by default. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
+| Unwanted writes | Read-only transactions by default, and SQLite files opened read-only. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
 | SQL injection | Values are always parameters, and names are checked against the snapshot and quoted. The driver accepts one statement at a time |
-| Runaway queries | Time limits on every statement, row limits on results, four connections per pool, and real cancellation on the database server |
-| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB |
+| Runaway queries | Time limits on every statement, row limits on results, four connections per pool (three for a SQLite file), and real cancellation where the query runs |
+| One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB. A SQLite file is opened again for each session |
 | Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served from Quarry, not a CDN |
 
 Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `QUARRY_TRUST_PROXY`, everyone shares one sign-in rate limit, because Quarry can't tell visitors apart.
@@ -89,7 +105,7 @@ Known limits: `prefer` and `require` SSL modes encrypt the connection but don't 
 ## Staying fast on large databases
 
 - **Rows:** pages are fetched from the server. In the default order, the next page continues from the last key, so it costs the same at any depth. With a custom sort, or when you jump to a page number, the database has to skip rows, which gets slower the further you go.
-- **Counts:** large tables show the database's own estimate, marked "about". Filtered counts are exact when they finish in time.
+- **Counts:** large tables show an estimate, usually the database's own, marked "about". Filtered counts are exact when they finish in time.
 - **Long values:** cells are cut to 1,000 characters in the grid. The full value loads when you open the row.
 - **Export:** rows are streamed through a cursor, so an export doesn't have to fit in memory.
 - **Diagrams:** layout runs in a worker. Above 60 tables, related tables are grouped into clusters and only relationships inside a cluster get routed lines.

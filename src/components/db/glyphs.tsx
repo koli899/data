@@ -1,4 +1,4 @@
-import { Binary, Braces, Brackets, Calendar, CircleDot, Eye, Fingerprint, Globe, Hash, Layers, List, Table2, ToggleLeft, Type, type LucideIcon } from "lucide-react";
+import { Binary, Braces, Brackets, Calendar, CircleDot, Eye, Fingerprint, Globe, Hash, Layers, List, Puzzle, Table2, ToggleLeft, Type, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { EngineId, TableKind, TypeFamily } from "@/shared/metadata";
 
@@ -12,7 +12,7 @@ export function TypeGlyph({ family, className }: { family: TypeFamily; className
 }
 
 const KIND: Record<TableKind, [LucideIcon, string]> = {
-  table: [Table2, "Table"], partitioned: [Layers, "Partitioned table"], view: [Eye, "View"], matview: [Eye, "Materialized view"], foreign: [Globe, "Foreign table"],
+  table: [Table2, "Table"], partitioned: [Layers, "Partitioned table"], view: [Eye, "View"], matview: [Eye, "Materialized view"], foreign: [Globe, "Foreign table"], virtual: [Puzzle, "Virtual table"],
 };
 export const kindLabel = (kind: TableKind) => KIND[kind][1];
 export function KindGlyph({ kind, className }: { kind: TableKind; className?: string }) {

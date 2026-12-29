@@ -15,7 +15,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { api, errorMessage } from "@/lib/api";
 import { tableHref } from "@/lib/hooks";
 import { keys, useHealth, useRefreshSnapshot } from "@/lib/queries";
-import { CONNECTION_STATES, type ConnectionDto } from "@/shared/connection";
+import { CONNECTION_STATES, isFile, type ConnectionDto } from "@/shared/connection";
 import { findIssues, indexSnapshot, linkCounts, schemaColor, type Finding } from "@/shared/derive";
 import { engineInfo } from "@/shared/engines";
 import { formatBytes, formatNumber, formatRelative, plural } from "@/shared/format";
@@ -236,7 +236,7 @@ function Siblings({ snapshot, connection }: { snapshot: DatabaseSnapshot; connec
   if (!others.length || connection.isSample) return null;
   return (
     <div className="mt-12">
-      <Block title="Other databases on this server">
+      <Block title={isFile(connection.engine) ? "Other files in this folder" : "Other databases on this server"}>
         <ul className="grid gap-x-12 lg:grid-cols-2">
           {others.map((s) => (
             <li key={s.name}>

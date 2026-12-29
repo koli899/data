@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { complete, tablesInScope } from "@/features/sql/completion";
 import { readableView } from "@/server/adapters/mysql";
-import { parseConnectionUrl } from "@/shared/connection";
+import { connectionInput, parseConnectionUrl, placeOf } from "@/shared/connection";
 import { checkDraft, draftSql, newColumn, newTable, typesFor, type Draft } from "@/shared/design";
 import type { ColumnMeta, DatabaseSnapshot, TableMeta } from "@/shared/metadata";
-import { classify, quoteIdent, quoteText, redactSecrets, splitStatements, stripComments } from "@/shared/sql";
+import { classify, qualified, quoteIdent, quoteText, redactSecrets, splitStatements, stripComments } from "@/shared/sql";
 
 const split = (sql: string) => splitStatements(sql, "mysql").map((s) => s.text);
 const kind = (sql: string) => classify(sql, "mysql");
@@ -139,5 +139,72 @@ describe("showing MySQL", () => {
     const shown = readableView(stored);
     expect(shown).toBe("select `p`.`id` AS `id`,\n  sum(`i`.`n`) AS `n, from here`,\n  extract(year from `p`.`at`) AS `y`\nfrom ((`p`\n  join `i` on((`i`.`p` = `p`.`id`)))\n  left join `l` on((`l`.`id` = 'x join y')))\nwhere (`p`.`a` in (select 1 from `z`))\ngroup by `p`.`id`, `y`;");
     expect(stored.replace(/\s/g, "")).toContain(shown.slice(0, -1).replace(/\s/g, ""));
+  });
+});
+
+describe("reading SQLite scripts", () => {
+  const parts = (sql: string) => splitStatements(sql, "sqlite").map((s) => s.text);
+  const kindOf = (sql: string) => classify(sql, "sqlite");
+
+  it("knows its comments and quotes", () => {
+    expect(parts("SELECT 'it''s; one', \"a;b\", `c;d`, [e;f]; -- not; this\nSELECT 5--3;\n;")).toEqual(["SELECT 'it''s; one', \"a;b\", `c;d`, [e;f]", "-- not; this\nSELECT 5--3;"]);
+    // A backslash is an ordinary character, and block comments don't nest.
+    expect(parts("SELECT '\\'; SELECT 2")).toEqual(["SELECT '\\'", "SELECT 2"]);
+    expect(parts("/* a /* b */ SELECT 1; SELECT 2")).toHaveLength(2);
+    expect(stripComments("SELECT 1 -- x\n, '--y'", "sqlite")).toBe("SELECT 1  \n, '--y'");
+  });
+
+  it("keeps a trigger whole, whatever its columns are called", () => {
+    const trigger = "CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN\n  UPDATE a SET end = CASE WHEN 1 THEN 2 END WHERE id = new.id; -- done; END\n  DELETE FROM b;\nEND";
+    expect(parts(`SELECT 0; ${trigger}; SELECT 1`)).toEqual(["SELECT 0", trigger, "SELECT 1"]);
+    expect(parts("CREATE TABLE trigger_log (a); BEGIN; COMMIT")).toHaveLength(3);
+  });
+
+  it("tells reading from writing", () => {
+    for (const sql of ["SELECT 1", "VALUES (1)", "WITH a AS (SELECT replace('a', 'b', 'c')) SELECT * FROM a", "EXPLAIN DELETE FROM a", "EXPLAIN QUERY PLAN SELECT 1", "PRAGMA table_info(a)", "PRAGMA main.index_list('a')", "PRAGMA user_version", "/* x */ select 1"]) expect(kindOf(sql).readOnly, sql).toBe(true);
+    for (const sql of ["INSERT INTO a VALUES (1)", "REPLACE INTO a VALUES (1)", "WITH a AS (SELECT 1) DELETE FROM b", "WITH a AS (SELECT 1) REPLACE INTO b SELECT * FROM a", "PRAGMA user_version = 1", "PRAGMA user_version(1)", "PRAGMA journal_mode", "PRAGMA table_info = a", "EXPLAIN PRAGMA journal_mode = WAL", "ATTACH 'x' AS y", "VACUUM", "BEGIN", "CREATE TABLE a (b)", "PRAGMA", ""]) expect(kindOf(sql).readOnly, sql).toBe(false);
+    expect([kindOf("DELETE FROM a").destructive, kindOf("DELETE FROM a WHERE id = 1").destructive, kindOf("DROP TABLE a").destructive, kindOf("ALTER TABLE a DROP COLUMN b").destructive]).toEqual([true, false, true, true]);
+  });
+
+  it("quotes names only when needed", () => {
+    expect(["orders", "Orders", "order", "two words", 'say "hi"', "2nd", "rowid"].map((n) => quoteIdent(n, "sqlite"))).toEqual(["orders", "Orders", '"order"', '"two words"', '"say ""hi"""', '"2nd"', '"rowid"']);
+    expect(qualified("main", "orders", "sqlite")).toBe("orders");
+    expect(quoteText("it's \\", "sqlite")).toBe("'it''s \\'");
+  });
+
+  it("reads names of files", () => {
+    const file = (text: string) => { const p = parseConnectionUrl(text); return p && [p.engine, p.database, p.host, p.username, p.password].join("|"); };
+    for (const [text, name] of [["sqlite:shop.db", "shop.db"], ["sqlite:///shop.db", "/shop.db"], ["sqlite3://data/shop.db", "data/shop.db"], ["file:./shop.db?mode=ro", "shop.db"], ["file://localhost/srv/shop.db", "/srv/shop.db"], ["./shop.sqlite3", "shop.sqlite3"], ["'/srv/my shop.db'", "/srv/my shop.db"], ["C:\\data\\shop.db", "C:\\data\\shop.db"], ["file:my%20shop.db", "my shop.db"], ["100%25 mine.db", "100%25 mine.db"]]) expect(file(text), text).toBe(`sqlite|${name}|||`);
+    expect(parseConnectionUrl("postgres://u:p@h/shop.db")).toMatchObject({ engine: "postgres", database: "shop.db" });
+    expect(parseConnectionUrl("shop")).toBeNull();
+  });
+
+  it("asks for a file where other engines need an address", () => {
+    const base = { name: "Shop", engine: "sqlite", host: "", port: 0, database: "shop.db", username: "", password: "", sslMode: "disable" };
+    const errors = (over: object) => Object.keys(connectionInput.safeParse({ ...base, ...over }).error?.flatten().fieldErrors ?? {}).sort();
+    expect(errors({})).toEqual([]);
+    expect(errors({ database: " " })).toEqual(["database"]);
+    expect(errors({ engine: "postgres", database: "" })).toEqual(["database", "host", "port", "username"]);
+    expect(placeOf({ ...base, engine: "sqlite" } as const)).toBe("shop.db");
+  });
+});
+
+describe("suggesting SQLite", () => {
+  const lite: DatabaseSnapshot = {
+    ...shop, engine: "sqlite", version: "3.54.1", database: "shop.db", schemas: [{ name: "main", comment: null }], siblings: [],
+    tables: [table("main", "Orders", [column("id"), column("group"), column("customer_id")]), table("main", "customers", [column("id")])],
+    relations: [{ ...shop.relations[0], source: "main.Orders", target: "main.customers" }],
+  };
+  it("names tables without the schema and ignores capitals", () => {
+    const items = complete(lite, "SELECT * FROM ", 14);
+    expect(items.map((s) => [s.kind, s.insert, s.detail])).toEqual([["table", "Orders", "Table, 10 rows"], ["table", "customers", "Table, 10 rows"]]);
+    expect(complete(lite, "SELECT O. FROM [orders] o", 9).map((s) => s.insert)).toEqual(["id", '"group"', "customer_id"]);
+    expect(tablesInScope(lite, 'SELECT * FROM main.ORDERS JOIN "customers" c').map((s) => [s.alias, s.table.id])).toEqual([["Orders", "main.Orders"], ["c", "main.customers"]]);
+    expect(complete(lite, "SELECT * FROM orders o JOIN customers c ON ", 43)[0].insert).toBe("o.customer_id = c.id");
+  });
+  it("offers SQLite's own words", () => {
+    const names = new Set(complete(lite, "SELECT ", 7).map((s) => s.label));
+    expect(["strftime", "group_concat", "EXPLAIN QUERY PLAN", "ON CONFLICT DO UPDATE", "GLOB"].filter((n) => !names.has(n))).toEqual([]);
+    expect(["ILIKE", "date_trunc", "SHOW TABLES"].filter((n) => names.has(n))).toEqual([]);
   });
 });

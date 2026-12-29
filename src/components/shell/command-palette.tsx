@@ -66,7 +66,7 @@ function PaletteBody({ close }: { close: () => void }) {
       { id: "light", group: "Actions", label: "Use light theme", icon: glyph(Sun), run: () => setTheme("light") },
       { id: "dark", group: "Actions", label: "Use dark theme", icon: glyph(Moon), run: () => setTheme("dark") },
       { id: "system", group: "Actions", label: "Match system theme", icon: glyph(Monitor), run: () => setTheme("system") },
-      ...connections.filter((c) => c.id !== id).map((c) => ({ id: `c:${c.id}`, group: "Switch database", label: c.name, hint: c.isSample ? "Sample data" : c.host, icon: glyph(Cable), run: go(`/db/${c.id}/overview`) })),
+      ...connections.filter((c) => c.id !== id).map((c) => ({ id: `c:${c.id}`, group: "Switch database", label: c.name, hint: c.isSample ? "Sample data" : c.host || c.database, icon: glyph(Cable), run: go(`/db/${c.id}/overview`) })),
     ];
     const objects: Entry[] = !snapshot || !id ? [] : [
       ...snapshot.tables.map((t) => ({ id: `t:${t.id}`, group: "Tables", label: t.name, hint: t.schema, icon: <KindGlyph kind={t.kind} className="size-4" />, run: go(tableHref(id, t.id)) })),

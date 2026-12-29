@@ -74,7 +74,8 @@ function Playground({ snapshot, connection }: { snapshot: DatabaseSnapshot; conn
   const start = (explain = false) => {
     const target = editor.current?.statement();
     if (!tab || !target?.text.trim()) return toast("Write a query first");
-    const next = explain ? { text: `EXPLAIN ${target.text}`, start: target.start - 8 } : target;
+    const prefix = dialect === "sqlite" ? "EXPLAIN QUERY PLAN " : "EXPLAIN ";
+    const next = explain ? { text: prefix + target.text, start: target.start - prefix.length } : target;
     const kind = classify(next.text, dialect);
     if (!kind.readOnly && writes) return setAsking([next]);
     void execute(tab, next);

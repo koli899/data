@@ -11,6 +11,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "sample:sqlite": "node --env-file-if-exists=.env --env-file-if-exists=.env.local sample/sqlite/build.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

@@ -7,7 +7,7 @@ import { Input, Label } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { ACTIONS, actionsFor, FIRST_TYPE, newColumn, type Draft, type DraftColumn, type DraftRelation, type DraftTable, type Problem } from "@/shared/design";
+import { ACTIONS, actionsFor, FIRST_TYPE, newColumn, nowIn, type Draft, type DraftColumn, type DraftRelation, type DraftTable, type Problem } from "@/shared/design";
 import type { Dialect } from "@/shared/sql";
 import { shortType } from "@/shared/format";
 import type { ReferentialAction } from "@/shared/metadata";
@@ -83,7 +83,7 @@ function ColumnOptions({ column: c, dialect, onChange, onRemove }: { column: Dra
       <PopoverContent align="end" className="w-60 space-y-3">
         <label className="flex cursor-pointer items-center gap-2.5 text-sm"><Checkbox label="Required" checked={!c.nullable} onCheckedChange={(v) => !c.primary && onChange({ nullable: !v })} /> Required (NOT NULL)</label>
         <label className="flex cursor-pointer items-center gap-2.5 text-sm"><Checkbox label="Unique" checked={c.unique || c.primary} onCheckedChange={(v) => !c.primary && onChange({ unique: v })} /> Unique</label>
-        <div className="flex flex-col gap-1.5"><Label htmlFor={`default-${c.id}`}>Default</Label><Input id={`default-${c.id}`} value={c.default} onChange={(e) => onChange({ default: e.target.value }, "default")} placeholder={dialect === "mysql" ? "CURRENT_TIMESTAMP" : "now()"} spellCheck={false} className="font-mono text-xs" /></div>
+        <div className="flex flex-col gap-1.5"><Label htmlFor={`default-${c.id}`}>Default</Label><Input id={`default-${c.id}`} value={c.default} onChange={(e) => onChange({ default: e.target.value }, "default")} placeholder={nowIn(dialect)} spellCheck={false} className="font-mono text-xs" /></div>
         <Button size="sm" variant="danger-ghost" className="-ml-2" onClick={() => { setOpen(false); onRemove(); }}><Trash2 /> Delete column</Button>
       </PopoverContent>
     </Popover>

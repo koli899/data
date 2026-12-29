@@ -1,8 +1,8 @@
 import type { EngineId } from "./metadata";
 
-/** The SQL a server speaks. MariaDB shares MySQL's. */
-export type Dialect = "postgres" | "mysql";
-export const dialectOf = (engine: EngineId): Dialect => (engine === "mysql" || engine === "mariadb" ? "mysql" : "postgres");
+/** The SQL a database speaks. MariaDB shares MySQL's. */
+export type Dialect = "postgres" | "mysql" | "sqlite";
+export const dialectOf = (engine: EngineId): Dialect => (engine === "mysql" || engine === "mariadb" ? "mysql" : engine === "sqlite" ? "sqlite" : "postgres");
 
 /**
  * A small SQL scanner. It only needs to know where statements, strings and
@@ -13,7 +13,7 @@ export type Statement = { text: string; start: number; end: number };
 
 /** Returns where a comment or quoted text that starts at `i` ends, or null when none starts there. */
 function skipQuoted(sql: string, i: number, dialect: Dialect): number | null {
-  return dialect === "mysql" ? skipMysql(sql, i) : skipPostgres(sql, i);
+  return dialect === "mysql" ? skipMysql(sql, i) : dialect === "sqlite" ? skipSqlite(sql, i) : skipPostgres(sql, i);
 }
 
 const lineEnd = (sql: string, i: number) => {
@@ -46,6 +46,26 @@ function skipMysql(sql: string, i: number): number | null {
       }
     }
     return sql.length;
+  }
+  return null;
+}
+
+function skipSqlite(sql: string, i: number): number | null {
+  const ch = sql[i], next = sql[i + 1];
+  if (ch === "-" && next === "-") return lineEnd(sql, i);
+  if (ch === "/" && next === "*") {
+    const end = sql.indexOf("*/", i + 2);
+    return end < 0 ? sql.length : end + 2;
+  }
+  if (ch === "[") {
+    const end = sql.indexOf("]", i);
+    return end < 0 ? sql.length : end + 1;
+  }
+  if (ch === "'" || ch === '"' || ch === "`") {
+    // Two quotes in a row stand for one. A backslash is an ordinary character.
+    let end = sql.indexOf(ch, i + 1);
+    while (end >= 0 && sql[end + 1] === ch) end = sql.indexOf(ch, end + 2);
+    return end < 0 ? sql.length : end + 1;
   }
   return null;
 }
@@ -92,6 +112,11 @@ function skipPostgres(sql: string, i: number): number | null {
 }
 
 const isComment = (sql: string, i: number) => sql[i] === "#" || (sql[i] === "-" && sql[i + 1] === "-") || (sql[i] === "/" && sql[i + 1] === "*");
+/** A SQLite trigger holds statements of its own, and goes on until an END that follows one of them. */
+const insideTrigger = (sql: string) => {
+  const body = skeleton(sql, "sqlite");
+  return /^\s*create\s+(temp\s+|temporary\s+)?trigger\b/i.test(body) && !/;\s*end\s*$/i.test(body);
+};
 const ROUTINE = /^\s*create\b[\s\S]*\b(procedure|function|trigger|event)\b/i;
 const DELIMITER = /[ \t]*delimiter[ \t]+(\S+)[^\n]*(?:\n|$)/iy;
 const WORD = /[a-z_][\w$]*/iy;
@@ -125,7 +150,7 @@ export function splitStatements(sql: string, dialect: Dialect = "postgres"): Sta
     }
     const skipped = skipQuoted(sql, i, dialect);
     if (skipped !== null) { i = skipped; continue; }
-    if (sql.startsWith(delimiter, i) && (depth === 0 || delimiter !== ";")) { push(i); i = start; continue; }
+    if (sql.startsWith(delimiter, i) && (depth === 0 || delimiter !== ";") && !(dialect === "sqlite" && insideTrigger(sql.slice(start, i)))) { push(i); i = start; continue; }
     if (dialect === "mysql" && /[a-z]/i.test(sql[i]) && !/[\w$@.]/.test(sql[i - 1] ?? "")) {
       WORD.lastIndex = i;
       // A name may hold a $, but in END$$ the delimiter wins.
@@ -211,8 +236,27 @@ function classifyMysql(sql: string): StatementKind {
   return { verb, readOnly, cursorable: readOnly && ["select", "with", "values", "table"].includes(verb), destructive: destroys(body) };
 }
 
+/** PRAGMAs that only report something. Those in the second group name a table or an index first. */
+const SQLITE_REPORTS = new Set("application_id auto_vacuum cache_size collation_list compile_options data_version encoding foreign_keys freelist_count function_list module_list page_count page_size pragma_list schema_version user_version".split(" "));
+const SQLITE_LOOKUPS = new Set("foreign_key_check foreign_key_list index_info index_list index_xinfo integrity_check quick_check table_info table_list table_xinfo".split(" "));
+
+function classifySqlite(sql: string): StatementKind {
+  const body = skeleton(sql, "sqlite").trim();
+  // EXPLAIN runs nothing, except that a PRAGMA inside it can still take effect.
+  const inner = body.replace(/^explain\b(\s+query\s+plan\b)?\s*/i, "");
+  const verb = (/^[a-z]+/i.exec(body)?.[0] ?? "").toLowerCase();
+  const pragma = /^pragma\s+(?:\w+\s*\.\s*)?(\w+)\s*([(=])?/i.exec(inner);
+  let readOnly: boolean;
+  if (/^pragma\b/i.test(inner)) readOnly = pragma !== null && (SQLITE_LOOKUPS.has(pragma[1].toLowerCase()) ? pragma[2] !== "=" : SQLITE_REPORTS.has(pragma[1].toLowerCase()) && !pragma[2]);
+  else if (verb === "explain") readOnly = true;
+  // These words are reserved, so outside quotes they are never the name of a column.
+  else readOnly = verb === "select" || verb === "values" || (verb === "with" && !/\b(insert|update|delete)\b|\breplace\s+into\b/i.test(body));
+  return { verb, readOnly, cursorable: readOnly && verb !== "explain" && verb !== "pragma", destructive: destroys(body) };
+}
+
 export function classify(sql: string, dialect: Dialect = "postgres"): StatementKind {
   if (dialect === "mysql") return classifyMysql(sql);
+  if (dialect === "sqlite") return classifySqlite(sql);
   const body = skeleton(sql, dialect).trim().replace(/^\(+\s*/, "");
   const verb = (/^[a-z]+/i.exec(body)?.[0] ?? "").toLowerCase();
   let readOnly = READ_VERBS.has(verb);
@@ -239,14 +283,25 @@ const MYSQL_RESERVED = new Set(
     " conversion current_path current_role delete_domain_id do_domain_ids ignore_domain_ids master_demote_to_replica master_demote_to_slave master_ssl_verify_server_cert offset page_checksum parse_vcol_expr portion ref_system_id returning sql_after_gtids sql_before_gtids sql_buffer_result sql_cache sql_no_cache stats_auto_recalc stats_persistent stats_sample_pages vector").split(" "),
 );
 
+/** Keywords that SQLite can't read as a bare name, found by trying each as a table, a column and an alias. Then three that already mean something. */
+const SQLITE_RESERVED = new Set(
+  "add all alter and as autoincrement between case cast check collate commit constraint create cross current_date current_time current_timestamp default deferrable delete distinct drop else end escape except exists foreign from full group having if in index inner insert intersect into is isnull join left limit natural not nothing notnull null on or order outer primary raise references returning right select set table then to transaction union unique update using values when where window with true false rowid".split(" "),
+);
+
 /** Quotes only when needed so generated SQL stays readable. Always safe. */
 export function quoteIdent(name: string, dialect: Dialect = "postgres"): string {
   // MySQL keeps the case of a bare name, so capitals need no quotes there.
   if (dialect === "mysql") return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !MYSQL_RESERVED.has(name.toLowerCase()) ? name : `\`${name.replaceAll("`", "``")}\``;
-  return /^[a-z_][a-z0-9_]*$/.test(name) && !RESERVED.has(name) ? name : `"${name.replaceAll('"', '""')}"`;
+  if (dialect === "sqlite" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !SQLITE_RESERVED.has(name.toLowerCase())) return name;
+  return dialect === "postgres" && /^[a-z_][a-z0-9_]*$/.test(name) && !RESERVED.has(name) ? name : `"${name.replaceAll('"', '""')}"`;
 }
 
-export const qualified = (schema: string, name: string, dialect: Dialect = "postgres") => `${quoteIdent(schema, dialect)}.${quoteIdent(name, dialect)}`;
+/** The one schema of a SQLite file. */
+export const SQLITE_SCHEMA = "main";
+
+/** SQLite's only schema goes without saying, and some statements refuse to read it. */
+export const qualified = (schema: string, name: string, dialect: Dialect = "postgres") =>
+  dialect === "sqlite" && schema === SQLITE_SCHEMA ? quoteIdent(name, dialect) : `${quoteIdent(schema, dialect)}.${quoteIdent(name, dialect)}`;
 
 /** A string literal. MySQL reads a backslash as an escape. */
 export const quoteText = (value: string, dialect: Dialect = "postgres") =>
