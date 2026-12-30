@@ -22,6 +22,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // The names change with the contents. They're packed already, so compressing them again would only take time.
+        source: "/vendor/downloads/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable, no-transform" }],
+      },
+      {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
