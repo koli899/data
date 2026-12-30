@@ -1,6 +1,6 @@
-# Quarry
+# UseQuery
 
-Quarry is a web app for exploring a database: browse its tables and rows, see how the tables relate, run queries, and chart the results. It works with PostgreSQL, MySQL (8.0.16 or later), MariaDB (10.5 or later), MongoDB (5.0 or later) and SQLite files.
+UseQuery is a web app for exploring a database: browse its tables and rows, see how the tables relate, run queries, and chart the results. It works with PostgreSQL, MySQL (8.0.16 or later), MariaDB (10.5 or later), MongoDB (5.0 or later) and SQLite files.
 
 ## Run it
 
@@ -27,7 +27,7 @@ Many hosts call MariaDB "MySQL". If the server turns out to be the other one, th
 
 ### Open a database on your own computer
 
-A website can't reach a database on your computer by itself. When Quarry runs on another machine, **New connection** has three ways around that. In all of them the data stays on your computer and never passes through Quarry's server.
+A website can't reach a database on your computer by itself. When UseQuery runs on another machine, **New connection** has three ways around that. In all of them the data stays on your computer and never passes through UseQuery's server.
 
 | Way | What you get | Works with |
 |---|---|---|
@@ -49,13 +49,13 @@ These connections are kept in the browser that made them. You won't see them in 
 
 ### Open a SQLite file
 
-A SQLite database is a file, so there is no address to type. Quarry opens files from one folder on the machine it runs on: `.data/sqlite`, or the folder you set in `QUARRY_SQLITE_DIR`.
+A SQLite database is a file, so there is no address to type. UseQuery opens files from one folder on the machine it runs on: `.data/sqlite`, or the folder you set in `USEQUERY_SQLITE_DIR`.
 
 1. Copy your file into that folder. To have something to try, run `pnpm sample:sqlite`, which makes `tidewater.db` there.
 2. Choose **New connection**, then **SQLite**.
 3. Pick the file from the list and connect.
 
-Everyone with an account on this copy of Quarry can open every database in the folder.
+Everyone with an account on this copy of UseQuery can open every database in the folder.
 
 ### Try a real network connection
 
@@ -90,17 +90,17 @@ This starts a small PostgreSQL, MySQL, MariaDB and MongoDB, each with the sample
 
 Press Ctrl K (⌘K on a Mac) to jump to any table, column or page.
 
-SQL Server appears in the connection form as **Planned**. It has no adapter yet, and Quarry won't try to connect to it.
+SQL Server appears in the connection form as **Planned**. It has no adapter yet, and UseQuery won't try to connect to it.
 
-In MySQL and MariaDB a schema and a database are the same thing. Quarry shows the database you connect to, plus any other database its foreign keys or views reach.
+In MySQL and MariaDB a schema and a database are the same thing. UseQuery shows the database you connect to, plus any other database its foreign keys or views reach.
 
-In SQLite a column can hold any value, whatever its type says, and there is no type for dates. Quarry looks at a few rows to find columns that hold dates or JSON, including dates kept as a count of seconds, so you can filter and chart them.
+In SQLite a column can hold any value, whatever its type says, and there is no type for dates. UseQuery looks at a few rows to find columns that hold dates or JSON, including dates kept as a count of seconds, so you can filter and chart them.
 
-MongoDB has no tables and no SQL, so Quarry speaks of collections, documents and fields, and the SQL Playground becomes the **Playground**:
+MongoDB has no tables and no SQL, so UseQuery speaks of collections, documents and fields, and the SQL Playground becomes the **Playground**:
 
 - **Queries** are written as in the MongoDB shell, for example `db.orders.find({ status: "paid" }).sort({ total: -1 })`. Variables, functions and loops don't work.
 - **Fields** come from a sample of a few hundred documents in each collection, plus the collection's own validation rules. A field that is very rare can be missing from the list. It still shows when you open the document.
-- **Relationships** are found in the data. MongoDB doesn't declare any, so Quarry takes ids from the sample and looks for them in the other collections.
+- **Relationships** are found in the data. MongoDB doesn't declare any, so UseQuery takes ids from the sample and looks for them in the other collections.
 - **The Schema Designer** writes a script that creates collections with validation rules and indexes.
 
 ## Reading and writing
@@ -111,25 +111,25 @@ For PostgreSQL, MySQL and MariaDB, read-only mode runs every statement in a read
 
 A SQLite file is opened read-only until you confirm a change. Each statement then runs and is saved on its own, so `BEGIN` and `COMMIT` have no effect and are refused.
 
-MongoDB has no read-only mode to switch on. Quarry reads each statement itself and only runs the kinds it knows, so in read-only mode anything that isn't a known way of reading is refused. For an important database, connect with a user that only has the `read` role. A change takes effect document by document: if a statement stops halfway, the documents it already changed stay changed.
+MongoDB has no read-only mode to switch on. UseQuery reads each statement itself and only runs the kinds it knows, so in read-only mode anything that isn't a known way of reading is refused. For an important database, connect with a user that only has the `read` role. A change takes effect document by document: if a statement stops halfway, the documents it already changed stay changed.
 
 ## Host it
 
 ```bash
 pnpm build
-QUARRY_ENCRYPTION_KEY=$(cat /path/to/key) pnpm start
+USEQUERY_ENCRYPTION_KEY=$(cat /path/to/key) pnpm start
 ```
 
-Create the key once with `openssl rand -base64 32` and keep it somewhere safe. Every setting is described in [.env.example](.env.example).
+Create the key once with `openssl rand -base64 32` and keep it somewhere safe. Every setting is described in [.env.example](.env.example). Settings from before the app was renamed, which begin with `QUARRY_`, still work.
 
 Before you put it on a network:
 
 - **Serve it over HTTPS.** The session cookie is only sent over HTTPS in production.
-- **Decide who can sign up.** Sign-up is open by default. Create your accounts, then set `QUARRY_ALLOW_SIGNUPS=false`.
-- **Decide whether it may reach private addresses.** Production blocks them by default. Setting `QUARRY_ALLOW_PRIVATE_NETWORKS=true` lets every account try to connect to hosts on the server's network.
-- **Decide which SQLite files belong there.** Every account can open every database in the SQLite folder. Quarry's own database is never offered or opened.
+- **Decide who can sign up.** Sign-up is open by default. Create your accounts, then set `USEQUERY_ALLOW_SIGNUPS=false`.
+- **Decide whether it may reach private addresses.** Production blocks them by default. Setting `USEQUERY_ALLOW_PRIVATE_NETWORKS=true` lets every account try to connect to hosts on the server's network.
+- **Decide which SQLite files belong there.** Every account can open every database in the SQLite folder. The app's own database is never offered or opened.
 - **Back up the data directory and the key.** They are only useful together.
-- **Let people use the helper.** `pnpm build` puts it in `public/vendor/local`, and the page tells people to run it from there, so there is nothing to publish. Someone who runs it trusts your copy of Quarry with their local databases, one more reason for HTTPS.
+- **Let people use the helper.** `pnpm build` puts it in `public/vendor/local`, and the page tells people to run it from there, so there is nothing to publish. Someone who runs it trusts your copy of UseQuery with their local databases, one more reason for HTTPS.
 - **Run one instance.** Rate limits, open connections and running queries are held in memory.
 
 ## Work on it
@@ -141,6 +141,6 @@ Before you put it on a network:
 | `pnpm lint` | Checks code style |
 | `node scripts/build-local.mjs` | Builds the helper and the in-browser PostgreSQL again after you change `src/local` or an adapter. `pnpm dev` and `pnpm build` do it when they start |
 | `pnpm sample:sqlite` | Makes the sample database as a SQLite file |
-| `pnpm db:generate` | Creates a migration after you change Quarry's own tables |
+| `pnpm db:generate` | Creates a migration after you change the app's own tables |
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organised and how to add a database engine.

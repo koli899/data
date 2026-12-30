@@ -1,11 +1,12 @@
 # Optional: throwaway databases for trying real network connections and for the
-# integration tests. Quarry itself doesn't need them.
+# integration tests. The app itself doesn't need them.
 #   docker compose up -d            (all of them)
 #   docker compose up -d postgres   (just one)
 #   postgresql://quarry_reader:reader-password@localhost:55432/tidewater
 #   mysql://quarry_reader:reader-password@localhost:53306/tidewater
 #   mariadb://quarry_reader:reader-password@localhost:53307/tidewater
 #   mongodb://quarry_reader:reader-password@localhost:57017/tidewater
+# The project and the logins below keep the app's first name, Quarry, so running containers and saved test connections go on working.
 name: quarry-dev
 services:
   postgres:

@@ -12,7 +12,7 @@ import { checkStatement, Runs, shiftPosition } from "../statement";
 import { adapterFor, ownedConnection } from "./connections";
 import { forgetSnapshot } from "./metadata";
 
-const runs: Runs = ((globalThis as { __quarryRunning?: Runs }).__quarryRunning ??= new Runs());
+const runs: Runs = ((globalThis as { __queryRunning?: Runs }).__queryRunning ??= new Runs());
 const HISTORY_KEEP = 2_000;
 
 export async function runQuery(userId: string, connectionId: string, spec: QuerySpec, requestSignal: AbortSignal, ip: string): Promise<QueryResult> {

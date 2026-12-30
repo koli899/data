@@ -8,7 +8,7 @@ import { AppError } from "@/server/http/errors";
 import { checkStatement, Runs, shiftPosition } from "@/server/statement";
 
 /**
- * One database that is open outside of Quarry's server. It answers the same requests as the routes
+ * One database that is open outside of the app's server. It answers the same requests as the routes
  * under /api/connections/[id], with the same adapters and the same checks, so the pages can't tell
  * the difference. It runs in the helper and in the worker that holds a dropped backup.
  */

@@ -1,4 +1,4 @@
-/** Writes values the way MongoDB's shell does, so what Quarry shows can be pasted into it and back. */
+/** Writes values the way MongoDB's shell does, so what the app shows can be pasted into it and back. */
 
 /** Only what printing needs to know about the driver's types. The driver itself stays on the server. */
 type Bson = { _bsontype: string; toString(radix?: string | number): string; [key: string]: unknown };

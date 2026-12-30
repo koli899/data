@@ -5,8 +5,8 @@ import { afterAll, expect, it } from "vitest";
 import { queryRequest } from "@/shared/query";
 import { adapterSuite, never } from "./adapter-suite";
 
-const dir = mkdtempSync(path.join(tmpdir(), "quarry-sample-"));
-process.env.QUARRY_DATA_DIR = dir;
+const dir = mkdtempSync(path.join(tmpdir(), "query-sample-"));
+process.env.USEQUERY_DATA_DIR = dir;
 const { PostgresAdapter } = await import("@/server/adapters/postgres");
 const { SampleExecutor } = await import("@/server/sample/executor");
 const adapter = new PostgresAdapter(new SampleExecutor());

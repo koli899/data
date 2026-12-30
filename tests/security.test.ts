@@ -7,7 +7,7 @@ import { classifyAddress, resolveTarget } from "@/server/security/network-guard"
 import { rateLimit } from "@/server/security/rate-limit";
 
 beforeAll(() => {
-  process.env.QUARRY_ENCRYPTION_KEY = randomBytes(32).toString("base64");
+  process.env.USEQUERY_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 });
 
 describe("credential encryption", () => {

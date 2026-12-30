@@ -2,7 +2,7 @@ import "server-only";
 import { AppError } from "../http/errors";
 
 type Bucket = { tokens: number; updated: number };
-const buckets: Map<string, Bucket> = ((globalThis as { __quarryBuckets?: Map<string, Bucket> }).__quarryBuckets ??= new Map());
+const buckets: Map<string, Bucket> = ((globalThis as { __queryBuckets?: Map<string, Bucket> }).__queryBuckets ??= new Map());
 
 export const LIMITS = {
   auth: { capacity: 10, perMinute: 10 },

@@ -223,7 +223,7 @@ async function write(s: MongoSession, name: string, call: Call): Promise<Answer>
       return {};
     }
   }
-  return stop(call, `Quarry can't run ${call.name}().`);
+  return stop(call, `${call.name}() can't run here.`);
 }
 
 /** Leaves out what only drivers and the storage engine care about. */
@@ -253,7 +253,7 @@ async function onDatabase(s: MongoSession, command: Command, main: Call, cap: nu
     }
     case "runCommand": case "adminCommand": return command_(s, main);
   }
-  return stop(main, `Quarry can't run db.${main.name}().`);
+  return stop(main, `db.${main.name}() can't run here.`);
 }
 
 /** Settings a driver adds by itself. Taking them from a statement would let it step outside of its session. */
@@ -263,7 +263,7 @@ const INSTEAD: Record<string, string> = { find: "db.orders.find({ ... })", aggre
 async function command_(s: MongoSession, main: Call): Promise<Answer> {
   const args = new Args(main, 1), node = main.args[0], name = commandName(node), admin = main.name === "adminCommand";
   if (!name) return stop(main, `${main.name}() needs a command, such as { ping: 1 }.`);
-  if (!READ_COMMANDS.has(name) && (admin || !WRITE_COMMANDS.has(name))) return stop(node, `Quarry doesn't run the command ${name}.`, INSTEAD[name] ? `Write it as ${INSTEAD[name]}.` : `These work: ${say(admin ? READ_COMMANDS : [...READ_COMMANDS, ...WRITE_COMMANDS])}.`);
+  if (!READ_COMMANDS.has(name) && (admin || !WRITE_COMMANDS.has(name))) return stop(node, `The command ${name} can't run here.`, INSTEAD[name] ? `Write it as ${INSTEAD[name]}.` : `These work: ${say(admin ? READ_COMMANDS : [...READ_COMMANDS, ...WRITE_COMMANDS])}.`);
   if (node.kind === "object") for (const { key, start } of node.entries) if (key.startsWith("$") || INTERNAL.has(key)) stop({ start }, `“${key}” can't be set here.`);
   const body = node.kind === "string" ? { [name]: 1 } : args.object(0, "a command");
   const answer = await s.run(body, admin ? "admin" : undefined);
@@ -307,13 +307,13 @@ async function onCollection(s: MongoSession, collection: string, command: Comman
 
 const NO_METHOD: Record<string, string> = {
   insert: "Use insertOne or insertMany.", save: "Use replaceOne with { upsert: true }.", update: "Use updateOne or updateMany.", remove: "Use deleteOne or deleteMany.", ensureIndex: "Use createIndex.",
-  mapReduce: "Use aggregate.", group: "Use aggregate with $group.", findAndModify: "Use findOneAndUpdate.", watch: "Quarry shows data as it is now. Run find to see it again.",
+  mapReduce: "Use aggregate.", group: "Use aggregate with $group.", findAndModify: "Use findOneAndUpdate.", watch: "The playground shows data as it is now. Run find to see it again.",
 };
 
 export function runCommand(s: MongoSession, command: Command, main: Call, known: boolean, cap: number): Promise<Answer> | Answer {
   if (!known) {
-    if (command.collection === null && main.name === "dropDatabase") throw new AppError("write_blocked", "Quarry doesn't drop whole databases. Drop the collections one by one instead.");
-    return stop(main, `Quarry doesn't run ${command.collection === null ? "db." : ""}${main.name}().`, NO_METHOD[main.name] ?? (command.collection === null ? "To read a collection, write db.name.find({})." : "To read documents, use find or aggregate."));
+    if (command.collection === null && main.name === "dropDatabase") throw new AppError("write_blocked", "The app doesn't drop whole databases. Drop the collections one by one instead.");
+    return stop(main, `${command.collection === null ? "db." : ""}${main.name}() can't run here.`, NO_METHOD[main.name] ?? (command.collection === null ? "To read a collection, write db.name.find({})." : "To read documents, use find or aggregate."));
   }
   return command.collection === null ? onDatabase(s, command, main, cap) : onCollection(s, command.collection, command, main, cap);
 }

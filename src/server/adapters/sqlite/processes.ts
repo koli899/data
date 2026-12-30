@@ -37,7 +37,7 @@ export class SqliteProcess {
       this.child.once("exit", end);
       this.child.once("error", end);
     });
-    // An idle helper mustn't keep Quarry from shutting down.
+    // An idle helper mustn't keep the app from shutting down.
     this.child.unref();
     this.child.channel?.unref();
   }
@@ -61,8 +61,8 @@ const WAIT_MS = 10_000;
 
 type Idle = { process: SqliteProcess; timer: ReturnType<typeof setTimeout> };
 type Pool = { all: Set<SqliteProcess>; idle: Idle[]; queue: (() => void)[] };
-const shared = globalThis as { __quarrySqlite?: Pool };
-const pool: Pool = (shared.__quarrySqlite ??= (() => {
+const shared = globalThis as { __querySqlite?: Pool };
+const pool: Pool = (shared.__querySqlite ??= (() => {
   const made: Pool = { all: new Set(), idle: [], queue: [] };
   process.once("exit", () => made.all.forEach((p) => p.kill()));
   return made;

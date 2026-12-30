@@ -92,7 +92,7 @@ export class MongoExecutor {
           try {
             await client.connect();
             const hello = (await client.db("admin").command({ hello: 1 }, { promoteValues: true })) as Hello;
-            if ((hello.maxWireVersion ?? 0) < OLDEST_WIRE) throw new ConnectionError("failed", "This server is too old. Quarry works with MongoDB 5.0 or later.");
+            if ((hello.maxWireVersion ?? 0) < OLDEST_WIRE) throw new ConnectionError("failed", "This server is too old. MongoDB 5.0 or later is needed.");
             const { version } = await client.db("admin").command({ buildInfo: 1 }, { promoteValues: true });
             return { client, hello, version: String(version), encrypted, authSource };
           } catch (error) {
@@ -148,7 +148,7 @@ export class MongoExecutor {
     return new MongoClient(`mongodb://${place}:${port}/?${loadBalanced ? "loadBalanced=true" : "directConnection=true"}`, {
       ...login, lookup,
       ...(secure ? { tls: true, tlsAllowInvalidCertificates: !secure.rejectUnauthorized, tlsAllowInvalidHostnames: !secure.rejectUnauthorized, ...(secure.ca ? { ca: secure.ca } : {}) } : { tls: false }),
-      appName: "quarry", maxPoolSize: SLOTS + 1, minPoolSize: 0, maxIdleTimeMS: 30_000, waitQueueTimeoutMS: WAIT_MS,
+      appName: "usequery", maxPoolSize: SLOTS + 1, minPoolSize: 0, maxIdleTimeMS: 30_000, waitQueueTimeoutMS: WAIT_MS,
       connectTimeoutMS: CONNECT_TIMEOUT_MS, serverSelectionTimeoutMS: CONNECT_TIMEOUT_MS, ...(loadBalanced ? {} : { serverMonitoringMode: "poll", heartbeatFrequencyMS: 30_000 }),
       // Values keep the type they're stored with: 5 and 5.0 differ here, and a long has more digits than a JavaScript number.
       promoteValues: false, promoteLongs: false, bsonRegExp: true, enableUtf8Validation: false,

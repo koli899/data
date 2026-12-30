@@ -1,7 +1,7 @@
 import { parseCommand, splitShell, type Command, type Node } from "./parse";
 import type { StatementKind } from "../sql";
 
-/** Methods Quarry can run, by what they do. Anything else is refused by name. */
+/** Methods the app can run, by what they do. Anything else is refused by name. */
 const READS = new Set("find findOne aggregate countDocuments estimatedDocumentCount count distinct getIndexes stats dataSize storageSize totalIndexSize totalSize isCapped explain".split(" "));
 const WRITES = new Set("insertOne insertMany updateOne updateMany replaceOne deleteOne deleteMany findOneAndUpdate findOneAndReplace findOneAndDelete bulkWrite createIndex createIndexes dropIndex dropIndexes hideIndex unhideIndex drop renameCollection".split(" "));
 const DB_READS = new Set("getCollectionNames getCollectionInfos listDatabases stats version serverStatus hello getName aggregate runCommand adminCommand".split(" "));

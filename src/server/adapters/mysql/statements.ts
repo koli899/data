@@ -21,7 +21,7 @@ const base = (type: string) => /^[a-z]+/i.exec(type)?.[0].toLowerCase() ?? "";
 
 const GEOMETRY = /^(geometry|geom(etry)?collection|(multi)?(point|linestring|polygon))$/;
 
-/** An expression that prints a column exactly as Quarry shows it. */
+/** An expression that prints a column exactly as the app shows it. */
 export function asText(column: ColumnMeta, flavor: Flavor): string {
   const id = ident(column.name), type = base(column.type);
   if (isFlag(column.type)) return `CASE ${id} WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE CAST(${id} + 0 AS CHAR) END`;

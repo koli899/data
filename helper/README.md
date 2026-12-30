@@ -1,11 +1,11 @@
-# quarry-connect
+# usequery-connect
 
-Lets a Quarry page in your browser open databases on this computer.
+Lets the UseQuery web app open databases on this computer.
 
-The page shows the whole command, with your own code in it. It can start with an address on the page's own server instead of the name `quarry-connect`; both run the same program. Choose **New connection**, then **On this computer**, and run the command it gives you:
+The page shows the whole command, with your own code in it. It fetches the helper from the page's own server. Choose **New connection**, then **On this computer**, and run the command it gives you:
 
 ```bash
-npx quarry-connect <code> --site https://quarry.example.com
+npx https://usequery.example.com/vendor/local/usequery-connect-<version>.tgz <code> --site https://usequery.example.com
 ```
 
 Keep the window open while you use the page. Press Ctrl+C to stop.
@@ -20,7 +20,7 @@ Keep the window open while you use the page. Press Ctrl+C to stop.
 
 - It listens on `127.0.0.1`, so other computers can't connect to it.
 - It answers only the page you named, and only with your code.
-- Your browser talks to it directly. Rows and passwords don't pass through Quarry's server.
+- Your browser talks to it directly. Rows and passwords don't pass through the app's server.
 - Passwords are kept in memory and forgotten when it stops.
 
 It works with PostgreSQL, MySQL, MariaDB and MongoDB, and needs Node.js 20.19 or later.

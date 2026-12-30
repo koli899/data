@@ -1,5 +1,5 @@
 // Runs SQLite in a process of its own. A query can't be interrupted from outside, so the parent ends this
-// process when one runs too long or is cancelled. It also keeps a damaged file from taking Quarry down.
+// process when one runs too long or is cancelled. It also keeps a damaged file from taking the app down.
 // One message in, one answer out, one database at a time.
 import Database from "better-sqlite3";
 
@@ -7,7 +7,7 @@ let db = null;
 let mode = "read";
 let rows = null;
 
-const refuse = (message) => Object.assign(new Error(message), { code: "QUARRY_REFUSED" });
+const refuse = (message) => Object.assign(new Error(message), { code: "STATEMENT_REFUSED" });
 
 /**
  * SQLite's own opinion of a statement, whatever its text looks like. Opening a file read-only protects that file,
@@ -47,7 +47,7 @@ const actions = {
     // Every read of one session sees the same moment.
     if (mode === "read") db.exec("BEGIN");
   },
-  /** Quarry's own reading. */
+  /** The app's own reading. */
   query({ sql, params }) {
     return { rows: Array.from(read(check(db.prepare(sql), sql), params), (row) => row.map((v) => toText(v, NO_LIMIT))) };
   },

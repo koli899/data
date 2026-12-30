@@ -69,7 +69,7 @@ export function StructurePanel({ onDone }: { onDone: (connection: ConnectionDto)
             </div>
           ) : (<>
             <Field label="Result of the query" error={problem}>
-              {(p) => <Textarea {...p} spellCheck={false} className="min-h-28 font-mono text-xs" placeholder='{"quarry": 1, "info": [ … ]}' onChange={(e) => take(e.target.value)} />}
+              {(p) => <Textarea {...p} spellCheck={false} className="min-h-28 font-mono text-xs" placeholder='{"usequery": 1, "info": [ … ]}' onChange={(e) => take(e.target.value)} />}
             </Field>
             <input ref={file} type="file" className="hidden" aria-label="File with the result" onChange={(e) => { const [chosen] = e.target.files ?? []; e.target.value = ""; if (chosen) void chosen.text().then(take); }} />
             <Button size="sm" className="mt-2.5" onClick={() => file.current?.click()}><FileText /> Choose a file instead</Button>

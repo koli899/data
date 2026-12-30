@@ -16,6 +16,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { api, errorMessage } from "@/lib/api";
 import { useUrlState } from "@/lib/hooks";
 import { keys, useConnections, useReconnect } from "@/lib/queries";
+import { BRAND } from "@/shared/brand";
 import { hasSettings, placeOf, stateLabel, type ConnectionDto } from "@/shared/connection";
 import { formatRelative } from "@/shared/format";
 import { ComputerPanel } from "./computer-panel";
@@ -36,7 +37,7 @@ export function ConnectionsPage() {
   if (!connections.length && !complete) return <Page title="Connections"><Skeleton className="h-16" /></Page>;
   if (!connections.length) {
     return (
-      <Page title="Connect your first database" description="Quarry reads its structure and draws it for you. Nothing in it is changed." className="max-w-4xl">
+      <Page title="Connect your first database" description={`${BRAND.name} reads its structure and draws it for you. Nothing in it is changed.`} className="max-w-4xl">
         <SampleBanner />
         <div className="mt-8"><NewConnection onDone={finish} /></div>
       </Page>
@@ -116,7 +117,7 @@ function RemoveDialog({ connection, onClose }: { connection: ConnectionDto | nul
     <Confirm
       open={Boolean(connection)} onOpenChange={(o) => !o && onClose()} danger loading={remove.isPending}
       title={`Delete ${connection?.name ?? ""}?`} confirmLabel="Delete connection"
-      description={connection?.local === "copy" ? "This removes the copy and its saved queries from this browser. The backup file and the original database aren't touched." : connection?.local === "structure" ? "This removes the structure and its saved queries from this browser. The database itself isn't touched." : "This removes the saved credentials and saved queries from Quarry. The database itself isn't touched."}
+      description={connection?.local === "copy" ? "This removes the copy and its saved queries from this browser. The backup file and the original database aren't touched." : connection?.local === "structure" ? "This removes the structure and its saved queries from this browser. The database itself isn't touched." : "This removes the saved credentials and saved queries from this app. The database itself isn't touched."}
       onConfirm={() => connection && remove.mutate(connection.id)}
     />
   );
@@ -144,7 +145,7 @@ function SampleBanner() {
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-copper-soft text-copper"><Database className="size-4.5" /></span>
       <span className="min-w-0 flex-1">
         <span className="block text-base font-medium">Just looking? Open the sample database</span>
-        <span className="block text-sm text-ink-2">A fictional coffee importer: 22 tables, 180,000 rows, running on real PostgreSQL inside Quarry.</span>
+        <span className="block text-sm text-ink-2">A fictional coffee importer: 22 tables, 180,000 rows, running on real PostgreSQL inside the app.</span>
       </span>
       <ArrowRight className="size-4 text-ink-3 transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
     </button>

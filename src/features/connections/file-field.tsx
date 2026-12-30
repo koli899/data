@@ -12,7 +12,7 @@ import { formatBytes, plural } from "@/shared/format";
 
 const Note = ({ children }: { children: ReactNode }) => <p className="rounded-md border border-dashed border-line-strong px-3 py-3 text-xs leading-5 text-ink-2">{children}</p>;
 
-/** SQLite has no server to dial. The file is on the machine Quarry runs on, so it's chosen from what's there. */
+/** SQLite has no server to dial. The file is on the machine the app runs on, so it's chosen from what's there. */
 export function FileField({ value, error, onPick, onType, input }: { value: string; error?: string; onPick: (name: string) => void; onType: (name: string) => void; input: ComponentProps<"input"> }) {
   const { data, error: failed, isPending, isFetching, refetch } = useQuery({ queryKey: ["sqlite-files"], queryFn: ({ signal }) => api<SqliteFiles>("/connections/files", { signal }), retry: false, staleTime: 0 });
   const files = data?.files ?? [];
@@ -42,8 +42,8 @@ export function FileField({ value, error, onPick, onType, input }: { value: stri
             })}
           </ul>
         ) : data?.folder ? (
-          <Note>No SQLite files yet. Copy one into <code className="break-all font-mono text-ink">{data.folder}</code>, then look again. <code className="font-mono text-ink">QUARRY_SQLITE_DIR</code> can name another folder.</Note>
-        ) : <Note>No SQLite files yet. Someone who runs this server has to copy the file into its folder, which <code className="font-mono text-ink">QUARRY_SQLITE_DIR</code> names.</Note>}
+          <Note>No SQLite files yet. Copy one into <code className="break-all font-mono text-ink">{data.folder}</code>, then look again. <code className="font-mono text-ink">USEQUERY_SQLITE_DIR</code> can name another folder.</Note>
+        ) : <Note>No SQLite files yet. Someone who runs this server has to copy the file into its folder, which <code className="font-mono text-ink">USEQUERY_SQLITE_DIR</code> names.</Note>}
       </section>
     </div>
   );

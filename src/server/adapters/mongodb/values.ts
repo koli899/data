@@ -207,7 +207,7 @@ function make(node: Extract<Node, { kind: "make" }>): unknown {
       if (!first) return new Date();
       if (first.kind === "number") return new Date(Number(first.raw));
       if (node.args.length > 1) return stop(node, "Write the date as text.", 'For example ISODate("2026-01-31").');
-      return (text !== null && readDate(text)) || stop(first, "This isn't a date Quarry can read.", 'Write it like "2026-01-31" or "2026-01-31T14:30:00Z".');
+      return (text !== null && readDate(text)) || stop(first, "This date can't be read.", 'Write it like "2026-01-31" or "2026-01-31T14:30:00Z".');
     }
     case "int": { const n = Number(whole()); return Math.abs(n) <= 2 ** 31 ? new Int32(n) : stop(node, "This number is too large for NumberInt.", "Use NumberLong(\"...\")."); }
     case "long": { const n = BigInt(whole()); return n >= BigInt("-9223372036854775808") && n <= BigInt("9223372036854775807") ? Long.fromBigInt(n) : stop(node, "This number is too large for NumberLong."); }
@@ -227,7 +227,7 @@ function make(node: Extract<Node, { kind: "make" }>): unknown {
     case "maxKey": return new MaxKey();
     case "regex": return text !== null ? regex(node, text, second?.kind === "string" ? second.value : "") : stop(node, "RegExp needs a pattern in quotes.");
   }
-  return stop(node, "Quarry doesn't know this type.");
+  return stop(node, "This type isn't supported here.");
 }
 
 function regex(node: Node, pattern: string, flags: string) {

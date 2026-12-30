@@ -5,7 +5,7 @@ import { readStructure, STRUCTURE_SQL } from "@/shared/structure-paste";
 import { testServer } from "./mysql-suite";
 
 const small = {
-  quarry: 1, info: [{ db: "app", usr: "me", version: "16.4", replica: false }], siblings: [], schemas: [{ name: "public", comment: null }],
+  usequery: 1, info: [{ db: "app", usr: "me", version: "16.4", replica: false }], siblings: [], schemas: [{ name: "public", comment: null }],
   rels: [{ oid: 1, schema: "public", name: 'odd"name', kind: "r", comment: "a {brace} and a\nline", estimate: 5, live: null, size: 8192, index_size: 0, partitions: 0 }],
   cols: [{ rel: 1, name: "id", pos: 1, type: "integer", cat: "N", typ: "b", typname: "int4", notnull: true, def: null, gen: "", identity: "", enums: null, comment: null }],
   cons: [{ rel: 1, name: "pk", type: "p", cols: ["id"], def: "PRIMARY KEY (id)", target: null, target_cols: null, upd: " ", del: " " }],

@@ -44,7 +44,7 @@ export class SqliteAdapter implements DatabaseAdapter {
         const pinged = performance.now();
         // Reads the file for real. The version alone comes from the program.
         await s.query("SELECT count(*) FROM sqlite_schema");
-        // There is no user to be careful about: Quarry opens the file read-only unless a write was confirmed.
+        // There is no user to be careful about: the app opens the file read-only unless a write was confirmed.
         return { state: "connected", message: "Connected.", latencyMs: Math.max(1, Math.round(performance.now() - pinged)), version, encrypted: null, canWrite: null };
       });
     } catch (error) {
@@ -179,7 +179,7 @@ export class SqliteAdapter implements DatabaseAdapter {
     const kind = classify(spec.sql, "sqlite");
     if (!stripComments(spec.sql, "sqlite").trim()) throw new AppError("query", "There is no statement to run.");
     if (spec.sql.includes("\0")) throw new AppError("query", "The statement contains a character that SQLite can't read.");
-    if (kind.verb === "attach" || kind.verb === "detach") throw new AppError("write_blocked", "ATTACH would open another file on the server, so Quarry doesn't run it. Add that file as a connection of its own.");
+    if (kind.verb === "attach" || kind.verb === "detach") throw new AppError("write_blocked", "ATTACH would open another file on the server, so it can't run here. Add that file as a connection of its own.");
     // The full path says how the server's disk is laid out, which is nobody's business here.
     if (/database_list/i.test(spec.sql)) throw new AppError("query", "PRAGMA database_list shows where the file is on the server, so it isn't available here.");
     if (spec.mode === "read" && !kind.readOnly) {

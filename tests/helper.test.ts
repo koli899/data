@@ -7,11 +7,11 @@ import type { DatabaseSnapshot, EngineId } from "@/shared/metadata";
 import type { QueryResult } from "@/shared/query";
 import { testServer } from "./mysql-suite";
 
-process.env.QUARRY_ALLOW_PRIVATE_NETWORKS = "true";
-process.env.QUARRY_ONLY_THIS_COMPUTER = "true";
+process.env.USEQUERY_ALLOW_PRIVATE_NETWORKS = "true";
+process.env.USEQUERY_ONLY_THIS_COMPUTER = "true";
 const { createHelper } = await import("@/local/helper/server");
 
-const SITE = "https://quarry.example.com", code = newCode();
+const SITE = "https://usequery.example.com", code = newCode();
 type Reply = { status: number; headers: http.IncomingHttpHeaders; text: string; json: <T>() => T };
 
 /** fetch() doesn't let a test choose the Host and Origin headers. */
@@ -50,7 +50,7 @@ const ask = (sql: string, extra = {}) => ({ runId: crypto.randomUUID(), sql, ...
 describe("who the helper talks to", () => {
   it("answers its own page", async () => {
     const reply = await reading.send("GET", "/hello");
-    expect(reply.json()).toEqual({ name: "quarry-connect", protocol: 1, version: "0.0.0", writes: false });
+    expect(reply.json()).toEqual({ name: "usequery-connect", protocol: 1, version: "0.0.0", writes: false });
     expect(reply.headers["access-control-allow-origin"]).toBe(SITE);
   });
 

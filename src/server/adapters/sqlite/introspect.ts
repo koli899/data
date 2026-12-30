@@ -81,7 +81,7 @@ export async function introspectSqlite(s: SqliteSession, version: string, siblin
   const sizes = new Map<string, number>();
   if (s.file.sizeBytes <= SIZE_CAP) for (const [name, size] of await s.query("SELECT name, pgsize FROM dbstat WHERE aggregate = TRUE")) sizes.set(name!, Number(size));
 
-  // A view can name a table that's gone, and a virtual table can need an extension Quarry doesn't have. The rest still opens.
+  // A view can name a table that's gone, and a virtual table can need an extension the app doesn't have. The rest still opens.
   const ask = async <T>(items: T[], sql: (item: T) => string) => new Map((await s.batch(items.map(sql))).map((rows, i) => [items[i], rows ?? []] as const));
   const stored = listed.filter((t) => t.kind !== "view");
   const columnsOf = await ask(listed, (t) => `SELECT cid, name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo(${text(t.name)})`);

@@ -6,7 +6,7 @@ import { createMongoAdapter } from "./mongodb";
 import { createPostgresAdapter } from "./postgres";
 import { createSqliteAdapter } from "./sqlite";
 
-/** Engines Quarry can really talk to. Add a line here to ship another one. */
+/** Engines the app can really talk to. Add a line here to ship another one. */
 const factories: Partial<Record<EngineId, AdapterFactory>> = {
   postgres: createPostgresAdapter,
   mysql: createMysqlAdapter,

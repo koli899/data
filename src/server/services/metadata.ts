@@ -5,7 +5,7 @@ import { AppError } from "../http/errors";
 import { adapterFor, ownedConnection } from "./connections";
 
 type Entry = { snapshot: Promise<DatabaseSnapshot>; at: number };
-const store: Map<string, Entry> = ((globalThis as { __quarrySnapshots?: Map<string, Entry> }).__quarrySnapshots ??= new Map());
+const store: Map<string, Entry> = ((globalThis as { __querySnapshots?: Map<string, Entry> }).__querySnapshots ??= new Map());
 const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 100;
 

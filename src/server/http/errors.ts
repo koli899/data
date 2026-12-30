@@ -35,6 +35,6 @@ export function errorResponse(error: unknown): Response {
   // Unknown errors may carry hosts, SQL or credentials, so only the type is logged.
   const reference = crypto.randomUUID().slice(0, 8);
   const e = error as { name?: string; code?: string; stack?: string };
-  console.error(`[quarry] unexpected error ${reference}: ${e?.name ?? "Error"}${e?.code ? ` (${e.code})` : ""}\n${(e?.stack ?? "").split("\n").filter((l) => l.trim().startsWith("at ")).slice(0, 6).join("\n")}`);
+  console.error(`[usequery] unexpected error ${reference}: ${e?.name ?? "Error"}${e?.code ? ` (${e.code})` : ""}\n${(e?.stack ?? "").split("\n").filter((l) => l.trim().startsWith("at ")).slice(0, 6).join("\n")}`);
   return Response.json({ error: { code: "internal", message: `Something went wrong on our side. Reference: ${reference}` } } satisfies ApiErrorBody, { status: 500 });
 }

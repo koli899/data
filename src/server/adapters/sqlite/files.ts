@@ -13,7 +13,7 @@ const inside = (folder: string, file: string) => {
   return way !== "" && way !== ".." && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way);
 };
 
-const outside = () => new ConnectionError("file_outside", "Quarry only opens SQLite files in the server's own folder for them, and this one is somewhere else. Copy the file there, or set QUARRY_SQLITE_DIR to the folder that holds it.");
+const outside = () => new ConnectionError("file_outside", "Only SQLite files in the server's own folder for them can be opened, and this one is somewhere else. Copy the file there, or set USEQUERY_SQLITE_DIR to the folder that holds it.");
 
 async function rootOf({ sqliteDir, dataDir }: Folders): Promise<string> {
   // The default folder is ours to make. One that someone configured should be there already.
@@ -21,11 +21,11 @@ async function rootOf({ sqliteDir, dataDir }: Folders): Promise<string> {
   try {
     return await realpath(/* turbopackIgnore: true */ sqliteDir);
   } catch {
-    throw new ConnectionError("file_missing", "The server's folder for SQLite files doesn't exist. Create it, or change QUARRY_SQLITE_DIR.");
+    throw new ConnectionError("file_missing", "The server's folder for SQLite files doesn't exist. Create it, or change USEQUERY_SQLITE_DIR.");
   }
 }
 
-/** Quarry's own database holds accounts and sealed passwords. It's never to be opened as a connection, whatever folder is configured. */
+/** The app's own database holds accounts and sealed passwords. It's never to be opened as a connection, whatever folder is configured. */
 async function isOurs(file: string, root: string, { dataDir }: Folders): Promise<boolean> {
   const data = await realpath(/* turbopackIgnore: true */ dataDir).catch(() => dataDir);
   if (inside(data, file) && !inside(data, root)) return true;
@@ -67,9 +67,9 @@ export async function locate(name: string, folders: Folders = env): Promise<Loca
   const found = await stat(/* turbopackIgnore: true */ file);
   if (!found.isFile()) throw new ConnectionError("file_unreadable", "This is a folder or a device, not a file.");
   const right = await looksRight(file, found.size).catch(() => {
-    throw new ConnectionError("file_unreadable", "The server isn't allowed to read this file. Change its permissions so that the user Quarry runs as can.");
+    throw new ConnectionError("file_unreadable", "The server isn't allowed to read this file. Change its permissions so that the user the app runs as can.");
   });
-  if (!right) throw new ConnectionError("file_unreadable", "This isn't a SQLite database. If it's encrypted, for example with SQLCipher, Quarry can't open it.");
+  if (!right) throw new ConnectionError("file_unreadable", "This isn't a SQLite database. If it's encrypted, for example with SQLCipher, it can't be opened here.");
   return { file, name: path.relative(root, file).split(path.sep).join("/"), sizeBytes: found.size };
 }
 

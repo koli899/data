@@ -36,7 +36,7 @@ export function ComputerPanel({ editing, preset, onDone }: { editing?: Connectio
     <div className="flex flex-col gap-6">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-ok-soft px-3 py-2.5 text-sm">
         <CircleCheck className="size-4 text-ok" /><span className="font-medium text-ok">The helper is running</span>
-        <span className="text-xs text-ink-2">Rows and passwords stay on this computer. They never pass through Quarry&apos;s server.</span>
+        <span className="text-xs text-ink-2">Rows and passwords stay on this computer. They never pass through this website&apos;s server.</span>
       </p>
       {!editing && <Found chosen={chosen} onChoose={setChosen} />}
       <ConnectionForm key={editing?.id ?? (chosen ? `${chosen.engine}${chosen.port}` : "typed")} editing={editing} helper={{ writes: ready.writes }} preset={start} onDone={onDone} />
@@ -82,7 +82,7 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
       <div>
         <h3 className="text-base font-semibold">See your local database in seconds. Its data never leaves your computer.</h3>
-        <p className="mt-1 text-sm text-ink-2">A website can&apos;t open a database on your computer by itself, so a small helper does it. This page talks to the helper directly, and rows and passwords never pass through Quarry&apos;s server.</p>
+        <p className="mt-1 text-sm text-ink-2">A website can&apos;t open a database on your computer by itself, so a small helper does it. This page talks to the helper directly, and rows and passwords never pass through this website&apos;s server.</p>
       </div>
       <p className="hidden rounded-lg bg-warn-soft p-3 text-sm text-ink-2 pointer-coarse:block">This doesn&apos;t work from a phone or a tablet. Open this page on the computer that has the database.</p>
       <ol className="flex flex-col gap-5 text-sm">
@@ -92,15 +92,15 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
               <code className="min-w-0 flex-1 select-all break-all font-mono text-xs leading-5">{command}</code>
               <CopyButton value={command} label="Copy" showLabel />
             </div>
-          ) : pack.isError ? <Note>The helper isn&apos;t part of this copy of Quarry. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note> : <Skeleton className="h-16" />}
+          ) : pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note> : <Skeleton className="h-16" />}
           <p className="mt-2 text-xs text-ink-2">It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
           <label className="mt-2.5 flex w-fit items-center gap-2 text-xs text-ink-2"><Checkbox checked={writes} onCheckedChange={setWrites} label="Let it change data too" /> Let it change data too. Without this it only reads.</label>
         </Step>
         <Step n={2} title="Come back to this page">
           <div aria-live="polite">
             {state === "ask" ? (
-              <div className="flex flex-wrap items-center gap-3"><Button variant="primary" onClick={onAsk}>Connect to the helper</Button><span className="text-xs text-ink-2">Your browser asks if Quarry may reach apps on this device. Choose Allow.</span></div>
-            ) : state === "blocked" ? <Note warn>Your browser doesn&apos;t let Quarry reach programs on this computer. Open the site settings next to the address, allow access to apps on this device or to the local network, then reload the page.</Note>
+              <div className="flex flex-wrap items-center gap-3"><Button variant="primary" onClick={onAsk}>Connect to the helper</Button><span className="text-xs text-ink-2">Your browser asks if this page may reach apps on this device. Choose Allow.</span></div>
+            ) : state === "blocked" ? <Note warn>Your browser doesn&apos;t let this page reach programs on this computer. Open the site settings next to the address, allow access to apps on this device or to the local network, then reload the page.</Note>
             : state === "other" ? <Note warn>A helper is running, but for another page or with another code. Stop it with Ctrl+C, then run the command above.</Note>
             : state === "outdated" ? <Note warn>The helper that&apos;s running is a different version. Stop it with Ctrl+C, then run the command above.</Note>
             : <p className="flex items-center gap-2 text-ink-2"><Loader2 className="size-4 animate-spin text-ink-3" /> Waiting for the helper to start…</p>}

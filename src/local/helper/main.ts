@@ -1,13 +1,14 @@
+import { BRAND } from "@/shared/brand";
 import { CODE_PATTERN, HELPER_NAME, HELPER_PORTS } from "@/shared/local";
 
 declare const HELPER_VERSION: string;
 
-const USAGE = `Lets a Quarry page in your browser open databases on this computer.
+const USAGE = `Lets the ${BRAND.name} web app open databases on this computer.
 
   ${HELPER_NAME} <code> --site <address>
 
   <code>           The code that the page shows you
-  --site           The address of the page, such as https://quarry.example.com
+  --site           The address of the page, such as https://usequery.example.com
   --allow-writes   Let the page change data, after you confirm each statement
   --network        Also open databases on other computers on your network
 `;
@@ -42,8 +43,8 @@ if (major < 20 || (major === 20 && minor < 19)) {
 }
 const { code, site, writes, network } = readArguments(process.argv.slice(2));
 // Read once, when the adapters load. So this has to come before them.
-process.env.QUARRY_ALLOW_PRIVATE_NETWORKS = "true";
-process.env.QUARRY_ONLY_THIS_COMPUTER = String(!network);
+process.env.USEQUERY_ALLOW_PRIVATE_NETWORKS = "true";
+process.env.USEQUERY_ONLY_THIS_COMPUTER = String(!network);
 const { createHelper } = await import("./server");
 
 const helper = createHelper({ site, code, version: HELPER_VERSION, writes, onOpen: (what) => console.log(`  Opened the ${what}`) });
