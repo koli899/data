@@ -15,12 +15,12 @@ import { api, errorMessage } from "@/lib/api";
 import { useActiveConnection } from "@/lib/hooks";
 import { useReconnect, useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { CONNECTION_STATES, isFile, placeOf, type ConnectionDto } from "@/shared/connection";
+import { hasSettings, isFile, placeOf, stateLabel, type ConnectionDto } from "@/shared/connection";
 import { engineInfo } from "@/shared/engines";
 import { formatRelative } from "@/shared/format";
 import { useUi } from "@/stores/ui";
 
-export type ShellUser = { name: string; email: string };
+export type ShellUser = { id: string; name: string; email: string };
 
 export function Topbar({ user }: { user: ShellUser }) {
   const { connection, connections } = useActiveConnection();
@@ -72,7 +72,7 @@ function ConnectionSwitcher({ connection, connections }: { connection?: Connecti
             <EngineChip engine={c.engine} color={c.color} />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{c.name}</span>
-              <span className="block truncate text-xs text-ink-3">{c.isSample ? "Built-in sample data" : isFile(c.engine) ? c.database : `${c.host}/${c.database}`}</span>
+              <span className="block truncate text-xs text-ink-3">{c.isSample ? "Built-in sample data" : c.local === "copy" || c.local === "structure" || isFile(c.engine) ? c.database : `${c.host}/${c.database}`}</span>
             </span>
             {c.id === connection?.id && <Check className="!text-ink" />}
           </MenuItem>
@@ -88,7 +88,7 @@ function StatusPill({ connection }: { connection: ConnectionDto }) {
   const { state, message, latencyMs } = useConnectionState(connection.id);
   const reconnect = useReconnect();
   const shown = reconnect.isPending ? "connecting" : state;
-  const { label } = CONNECTION_STATES[shown];
+  const label = stateLabel(shown, connection);
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -102,10 +102,10 @@ function StatusPill({ connection }: { connection: ConnectionDto }) {
         <p className="flex items-center gap-2 font-medium"><StatusDot state={shown} /> {label}</p>
         <p className="mt-1 text-xs text-ink-2">{state === "connected" ? (connection.isSample ? "Built-in sample data, running inside Quarry." : placeOf(connection)) : message}</p>
         <p className="mt-1 text-xs text-ink-2">{connection.allowWrites ? "Writes are allowed after confirmation." : "Read-only."}</p>
-        <Button size="sm" className="mt-3 w-full" loading={reconnect.isPending}
+        {(connection.isSample || hasSettings(connection)) && <Button size="sm" className="mt-3 w-full" loading={reconnect.isPending}
           onClick={() => reconnect.mutate(connection.id, { onSuccess: (r) => (r.state === "connected" ? toast.success("Connected") : toast.error(r.message)), onError: (e) => toast.error(errorMessage(e)) })}>
           {!reconnect.isPending && <RefreshCw />} Reconnect
-        </Button>
+        </Button>}
       </PopoverContent>
     </Popover>
   );

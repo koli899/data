@@ -5,6 +5,7 @@ import { AreaChart, BarChart3, ChartColumn, ChartScatter, ChartSpline, Disc, Dow
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { NoRows } from "@/components/db/no-rows";
 import { SnapshotGate } from "@/components/db/snapshot-gate";
 import { SqlCode } from "@/components/db/sql-code";
 import { useTerms } from "@/components/db/terms";
@@ -55,7 +56,7 @@ function parseSpec(text: string | null, snapshot: DatabaseSnapshot): ChartSpec |
 export function ChartsPage() {
   return (
     <SnapshotGate skeleton={<div className="flex h-full"><div className="hidden w-72 space-y-4 border-r border-line p-5 lg:block">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-8" />)}</div><div className="flex-1 p-8"><ChartSkeleton /></div></div>}>
-      {(snapshot, connection) => <Charts key={connection.id} snapshot={snapshot} connectionId={connection.id} />}
+      {(snapshot, connection) => (connection.local === "structure" ? <NoRows /> : <Charts key={connection.id} snapshot={snapshot} connectionId={connection.id} />)}
     </SnapshotGate>
   );
 }

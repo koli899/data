@@ -3,6 +3,7 @@ import { ArrowLeft, Compass } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
 import { KindGlyph, kindLabel } from "@/components/db/glyphs";
+import { NoRows } from "@/components/db/no-rows";
 import { SnapshotGate } from "@/components/db/snapshot-gate";
 import { SchemaTree } from "@/components/shell/schema-tree";
 import { Button } from "@/components/ui/button";
@@ -22,26 +23,27 @@ const TABS = ["records", "structure", "indexes", "relations", "definition"] as c
 export function ExplorerPage() {
   return (
     <SnapshotGate skeleton={<div className="flex h-full flex-col"><div className="flex h-12 items-center px-4"><Skeleton className="h-4 w-48" /></div><GridSkeleton /></div>}>
-      {(snapshot, connection) => <Explorer snapshot={snapshot} connectionId={connection.id} />}
+      {(snapshot, connection) => <Explorer snapshot={snapshot} connectionId={connection.id} rows={connection.local !== "structure"} />}
     </SnapshotGate>
   );
 }
 
-function Explorer({ snapshot, connectionId }: { snapshot: DatabaseSnapshot; connectionId: string }) {
+function Explorer({ snapshot, connectionId, rows }: { snapshot: DatabaseSnapshot; connectionId: string; /** False when only the structure is known. */ rows: boolean }) {
   const [params] = useUrlState();
   const id = params.get("t");
   if (!id) return <Browse snapshot={snapshot} connectionId={connectionId} />;
   const table = indexSnapshot(snapshot).tables.get(id);
   if (!table) return <EmptyState className="h-full" icon={<Compass />} title={`${id} isn't in this database`} action={<Button asChild><Link href={`/db/${connectionId}/explorer`}>Browse all {termsFor(snapshot.engine).tables}</Link></Button>}>It may have been renamed or dropped. Refresh the schema if you just created it.</EmptyState>;
-  return <TableView key={`${connectionId}${id}`} snapshot={snapshot} connectionId={connectionId} table={table} />;
+  return <TableView key={`${connectionId}${id}`} snapshot={snapshot} connectionId={connectionId} table={table} rows={rows} />;
 }
 
-function TableView({ snapshot, connectionId, table }: { snapshot: DatabaseSnapshot; connectionId: string; table: TableMeta }) {
+function TableView({ snapshot, connectionId, table, rows }: { snapshot: DatabaseSnapshot; connectionId: string; table: TableMeta; rows: boolean }) {
   const [params, setParams] = useUrlState();
   const touch = useUi((s) => s.touchTable);
   useEffect(() => touch(connectionId, table.id), [touch, connectionId, table.id]);
   const words = termsFor(snapshot.engine);
-  const tab = TABS.find((t) => t === params.get("tab")) ?? "records";
+  const first = rows ? "records" : "structure";
+  const tab = TABS.find((t) => t === params.get("tab")) ?? first;
   const { outgoing, incoming } = indexSnapshot(snapshot);
   const relations = (outgoing.get(table.id)?.length ?? 0) + (incoming.get(table.id)?.length ?? 0);
   return (
@@ -55,11 +57,12 @@ function TableView({ snapshot, connectionId, table }: { snapshot: DatabaseSnapsh
             {[kindLabel(table.kind, snapshot.engine), table.rowEstimate !== null && `~${formatCompact(table.rowEstimate)} ${words.rows}`, table.sizeBytes !== null && formatBytes(table.sizeBytes), table.partitions > 0 && `${table.partitions} partitions`].filter(Boolean).map((fact, i) => <span key={i}>{i > 0 && <span className="mx-1.5" aria-hidden>·</span>}{fact}</span>)}
           </span>
         </div>
-        <Tabs aria-label={`${capital(words.table)} views`} className="min-w-0 max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-line max-md:px-2 md:ml-auto" value={tab} onValueChange={(v) => setParams({ tab: v === "records" ? null : v })}
+        <Tabs aria-label={`${capital(words.table)} views`} className="min-w-0 max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-line max-md:px-2 md:ml-auto" value={tab} onValueChange={(v) => setParams({ tab: v === first ? null : v })}
           items={[{ value: "records", label: snapshot.engine === "mongodb" ? "Documents" : "Records" }, { value: "structure", label: "Structure", count: table.columns.length }, { value: "indexes", label: "Indexes", count: table.indexes.length }, { value: "relations", label: "Relationships", count: relations }, { value: "definition", label: "Definition" }]} />
       </header>
       <div className="min-h-0 flex-1">
-        {tab === "records" && <Records connectionId={connectionId} snapshot={snapshot} table={table} />}
+        {tab === "records" && !rows && <NoRows />}
+        {tab === "records" && rows && <Records connectionId={connectionId} snapshot={snapshot} table={table} />}
         {tab === "structure" && <Structure connectionId={connectionId} snapshot={snapshot} table={table} />}
         {tab === "indexes" && <Indexes table={table} />}
         {tab === "relations" && <Relations connectionId={connectionId} snapshot={snapshot} table={table} />}

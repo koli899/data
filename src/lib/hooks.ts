@@ -45,11 +45,11 @@ export const useIsPhone = () => useMedia("(max-width: 767px)");
 /** The connection in the URL, else the last one used, else the first. */
 export function useActiveConnection() {
   const pathname = usePathname();
-  const { data: connections } = useConnections();
+  const { data: connections, complete } = useConnections();
   const last = useUi((s) => s.lastConnectionId);
   const fromUrl = /^\/db\/([^/]+)/.exec(pathname)?.[1];
   const connection = connections?.find((c) => c.id === fromUrl) ?? (fromUrl ? undefined : (connections?.find((c) => c.id === last) ?? connections?.[0]));
-  return { connection, connections: connections ?? [], inWorkspace: Boolean(fromUrl) };
+  return { connection, connections: connections ?? [], complete, inWorkspace: Boolean(fromUrl) };
 }
 
 export const tableHref = (connectionId: string, tableId: string, extra: Record<string, string> = {}) =>

@@ -1,6 +1,6 @@
 # Architecture
 
-Quarry is one Next.js app. The browser talks only to Quarry's API, and the API talks to databases. Credentials never travel back to the browser.
+Quarry is one Next.js app. The browser talks to Quarry's API, and the API talks to databases. Credentials never travel back to the browser. Databases on the user's own computer take [another way](#local-databases) that leaves the server out.
 
 ```mermaid
 flowchart LR
@@ -22,6 +22,9 @@ flowchart LR
 | `src/components` | Shared interface parts: `ui` (buttons, menus), `grid` (the data grid), `shell` (navigation), `db` (database-specific glyphs and gates) |
 | `src/shared` | Types, validation and pure functions used on both sides |
 | `src/server` | Everything that must stay on the server. Files import `server-only`, so using one in the browser breaks the build |
+| `src/local` | Programs that open databases outside the server: the helper, and the worker that holds a dropped backup. They're built by `scripts/build-local.mjs`, not by Next.js |
+| `src/lib/local` | The browser's side of those: where requests go, and what is kept in the browser |
+| `helper` | What the helper's npm package contains, besides the program itself |
 | `src/stores` | Interface preferences kept in the browser. No credentials or rows |
 | `sample` | The sample database's schema and data for each engine, and the worker that runs the built-in one |
 | `drizzle` | Migrations for Quarry's own database, applied when the server first uses it |
@@ -37,6 +40,26 @@ flowchart LR
 ## The snapshot
 
 Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/metadata.ts`): tables, columns, keys, indexes and view dependencies. The sidebar, search, diagram, designer and completion all work from this one object, so they always agree. It's cached on the server until someone refreshes it or runs a statement that changes the structure through Quarry.
+
+## Local databases
+
+A connection whose id starts with `local-` is known only to the browser that made it. There are three kinds:
+
+```mermaid
+flowchart LR
+  B[Browser page] -->|connection id starts with local-| L[localRequest]
+  B -->|every other request| Q[Quarry's API]
+  L -->|helper| H[quarry-connect<br/>on 127.0.0.1] --> D[(Live database)]
+  L -->|copy| W[Web worker<br/>with PGlite] --> F[(Dropped backup)]
+  L -->|structure| I[(IndexedDB)]
+```
+
+- **One switch.** Every page asks `api()` in `src/lib/api.ts`. It hands paths about local connections to `src/lib/local/router.ts`, which gives the same answers as the API. Pages only look at `ConnectionDto.local` where there is something different to say.
+- **One implementation.** `LocalDatabase` (`src/local/database.ts`) runs the same adapters, request schemas and statement checks as the server. The helper and the worker both use it.
+- **What is kept where.** Connections are in `localStorage`, without passwords. Copies, pasted structures, history and saved queries are in IndexedDB. Each belongs to one account.
+- **The helper** (`src/local/helper`) holds passwords in memory. It's bundled into a single file, and Quarry serves it as a package that `npx` can run from its address. Raise `HELPER_PROTOCOL` in `src/shared/local.ts` when an older helper would no longer understand the page.
+- **A copy** can do one thing at a time, and a query inside it can't be interrupted. To cancel one, the page ends the worker, and the next request opens the stored copy in a new one.
+- **A pasted structure** comes from the same catalog queries as a snapshot (`src/shared/postgres-catalog.ts`), joined into one statement.
 
 ## Adding an engine
 
@@ -115,6 +138,7 @@ There is no SQL, no fixed structure and no foreign key. The snapshot has the sam
 | Injection | In SQL, values are always parameters, and names are checked against the snapshot and quoted. The driver accepts one statement at a time. In MongoDB filters, a value is only ever a value: a name that begins with `$` is refused |
 | Runaway queries | Time limits on every statement, row limits on results, four connections per pool (three for a SQLite file), and real cancellation where the query runs |
 | One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB. A SQLite file is opened again for each session, and MongoDB keeps no settings in a session |
+| Another website using the helper | It listens on 127.0.0.1 only, answers a single origin, checks the `Host` header, and needs an 80-bit code that is made in the browser and never sent to the server. It reads only, and opens databases on the same computer only, unless it was started with other options |
 | Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served from Quarry, not a CDN |
 
 Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `QUARRY_TRUST_PROXY`, everyone shares one sign-in rate limit, because Quarry can't tell visitors apart.

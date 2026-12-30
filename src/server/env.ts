@@ -37,6 +37,8 @@ export const env = {
   },
   /** Local databases are the normal case in development and an SSRF hole when hosted. */
   allowPrivateNetworks: flag(process.env.QUARRY_ALLOW_PRIVATE_NETWORKS, !isProduction),
+  /** Set by the helper, which only opens databases on the computer it runs on unless told otherwise. */
+  onlyThisComputer: flag(process.env.QUARRY_ONLY_THIS_COMPUTER, false),
   allowSignups: flag(process.env.QUARRY_ALLOW_SIGNUPS, true),
   /** Only trust X-Forwarded-For when a proxy you control sets it. */
   trustProxy: flag(process.env.QUARRY_TRUST_PROXY, false),

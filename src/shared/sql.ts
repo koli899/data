@@ -71,7 +71,7 @@ function skipSqlite(sql: string, i: number): number | null {
   return null;
 }
 
-function skipPostgres(sql: string, i: number): number | null {
+export function skipPostgres(sql: string, i: number): number | null {
   const ch = sql[i];
   const next = sql[i + 1];
   if (ch === "-" && next === "-") {

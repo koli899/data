@@ -1,0 +1,9 @@
+{
+  "name": "quarry-connect",
+  "version": "0.1.0",
+  "description": "Lets a Quarry page in your browser open databases on this computer",
+  "type": "module",
+  "bin": { "quarry-connect": "quarry-connect.mjs" },
+  "files": ["quarry-connect.mjs"],
+  "engines": { "node": ">=20.19" }
+}

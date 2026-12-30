@@ -43,6 +43,9 @@ export async function resolveTarget(host: string, allowPrivate = env.allowPrivat
     if (verdict === "forbidden") {
       throw new ConnectionError("blocked", "This address is reserved and can never be used as a database host.");
     }
+    if (env.onlyThisComputer && ipaddr.process(address).range() !== "loopback") {
+      throw new ConnectionError("blocked", "The helper only opens databases on this computer. To reach others on your network, start it again with --network at the end of the command.");
+    }
     if (verdict === "private" && !allowPrivate) {
       throw new ConnectionError("blocked", "This host is on a private network. Set QUARRY_ALLOW_PRIVATE_NETWORKS=true on the server to allow it.");
     }

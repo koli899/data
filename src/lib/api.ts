@@ -1,12 +1,14 @@
-import type { ApiErrorBody, ErrorCode } from "@/shared/errors";
+import { ApiError, toApiError } from "./api-error";
+import { localRequest, withLocalHistory } from "./local/router";
 
-export class ApiError extends Error {
-  constructor(readonly code: ErrorCode | "network", message: string, readonly detail: Partial<ApiErrorBody["error"]> = {}) {
-    super(message);
-  }
-}
+export { ApiError };
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export type ApiInit = { method?: string; body?: unknown; signal?: AbortSignal };
+
+export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+  // Some databases are only known to this browser. What's asked of them must not reach the server.
+  const local = localRequest(path, init);
+  if (local) return local as Promise<T>;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
@@ -21,13 +23,12 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const e = (body as ApiErrorBody | null)?.error;
     // A full load on purpose: it drops every cached row that belonged to the expired session.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     if (response.status === 401 && !path.startsWith("/auth")) location.assign("/sign-in");
-    throw new ApiError(e?.code ?? "internal", e?.message ?? "The server returned an unexpected response.", e);
+    throw toApiError(body);
   }
-  return body as T;
+  return (path.startsWith("/history") ? await withLocalHistory(path, init, body) : body) as T;
 }
 
 export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
