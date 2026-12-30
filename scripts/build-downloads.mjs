@@ -99,15 +99,20 @@ dir="$base/${folder}"
 ready() { [ -x "$dir/node" ] && [ -f "$dir/usequery-connect.mjs" ]; }
 if ! ready; then
   echo "Unpacking the helper. This happens only the first time."
+  # Something may have cleaned up a part of it.
+  [ -d "$dir" ] && rm -rf "$dir"
   mkdir -p "$base" && new=$(mktemp -d "$base/new.XXXXXX") || fail "The helper needs to write to $base, but can't."
   trap 'rm -rf "$new"' EXIT
   trap 'exit 1' INT TERM HUP
   tail -c +${skip} "$0" | tar -xzof - -C "$new" || fail "This file is incomplete, or the disk is full. Download it again."
-  # Older versions are of no use any more.
-  for old in "$base"/*; do [ -f "$old/usequery-connect.mjs" ] && [ "$old" != "$new" ] && [ "$old" != "$dir" ] && rm -rf "$old"; done
-  # Something may have cleaned up a part of it, or it may have been started twice.
-  ready || { rm -rf "$dir" && mv "$new" "$dir"; } || fail "The helper needs to write to $base, but can't."
-  rm -rf "$new"
+  # Older versions are of no use any more. A folder that starts with "new" may be another start that is still unpacking.
+  for old in "$base"/*; do
+    case "$old" in "$dir" | "$base"/new.*) continue ;; esac
+    [ -f "$old/usequery-connect.mjs" ] && rm -rf "$old"
+  done
+  # If it was started twice, the other one may be first. When both move at once, the second folder lands inside the first.
+  ready || mv "$new" "$dir" || fail "The helper needs to write to $base, but can't."
+  rm -rf "$new" "$dir/\${new##*/}"
   trap - EXIT INT TERM HUP
 fi
 "$dir/node" --version >/dev/null || fail "The Node.js in this file doesn't run on this system. Install Node.js in another way, then use the command for people who have it."

@@ -22,7 +22,7 @@ flowchart LR
 | `src/components` | Shared interface parts: `ui` (buttons, menus), `grid` (the data grid), `shell` (navigation), `db` (database-specific glyphs and gates) |
 | `src/shared` | Types, validation and pure functions used on both sides |
 | `src/server` | Everything that must stay on the server. Files import `server-only`, so using one in the browser breaks the build |
-| `src/local` | Programs that open databases outside the server: the helper, and the worker that holds a dropped backup. They're built by `scripts/build-local.mjs`, not by Next.js |
+| `src/local` | Programs that open databases outside the server: the helper, and the worker that holds a dropped backup. They're built by `scripts/build-local.mjs` and `scripts/build-downloads.mjs`, not by Next.js |
 | `src/lib/local` | The browser's side of those: where requests go, and what is kept in the browser |
 | `helper` | What the helper's npm package contains, besides the program itself |
 | `src/stores` | Interface preferences kept in the browser. No credentials or rows |
@@ -62,6 +62,11 @@ flowchart LR
 - **One implementation.** `LocalDatabase` (`src/local/database.ts`) runs the same adapters, request schemas and statement checks as the server. The helper and the worker both use it.
 - **What is kept where.** Connections are in `localStorage`, without passwords. Copies, pasted structures, history and saved queries are in IndexedDB. Each belongs to one account.
 - **The helper** (`src/local/helper`) holds passwords in memory. It's bundled into a single file, and UseQuery serves it as a package that `npx` can run from its address. It isn't on npm. Raise `HELPER_PROTOCOL` in `src/shared/local.ts` when an older helper would no longer understand the page.
+- **The helper as a download** (`scripts/build-downloads.mjs`) is the same single file together with Node.js, for people who don't have it. `helper.json` lists the downloads, and the page offers them when there are any.
+  - Windows gets one `.exe`, which Node.js puts together itself (`--build-sea`). Opened with a double click, it asks for the line from the page.
+  - Mac and Linux get a shell script with a packed folder behind it, which unpacks into the user's cache folder the first time. The Node.js inside is exactly the one from nodejs.org. An Apple chip refuses a program that was changed after it was signed, and a single file would be a changed one.
+  - The scripts carry Node.js 24, because 26 needs `libatomic`, which small Linux systems don't have. The `.exe` carries 26, because `--build-sea` is new there.
+  - Every file from nodejs.org is compared with a checksum in the script. To move to a newer Node.js, change the version and the checksums together.
 - **A copy** can do one thing at a time, and a query inside it can't be interrupted. To cancel one, the page ends the worker, and the next request opens the stored copy in a new one.
 - **A pasted structure** comes from the same catalog queries as a snapshot (`src/shared/postgres-catalog.ts`), joined into one statement.
 
