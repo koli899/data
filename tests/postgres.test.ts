@@ -2,7 +2,7 @@ import net from "node:net";
 import { describe, expect, it } from "vitest";
 import { createPostgresAdapter } from "@/server/adapters/postgres";
 import type { ConnectionSecrets } from "@/server/adapters/types";
-import { browseRequest } from "@/shared/browse";
+import { browseRequest, exportRequest } from "@/shared/browse";
 import { queryRequest } from "@/shared/query";
 import { adapterSuite, never } from "./adapter-suite";
 
@@ -21,6 +21,19 @@ const probe = async (over: Partial<ConnectionSecrets>) => {
 
 describe.runIf(up)("network PostgreSQL", () => {
   adapterSuite("adapter contract", () => createPostgresAdapter(reader));
+
+  it("never stops the next query by mistake", async () => {
+    const adapter = await createPostgresAdapter(reader);
+    try {
+      const table = (await adapter.introspect()).tables.find((t) => t.id === "analytics.page_events")!;
+      for (let i = 0; i < 40; i++) {
+        const stop = new AbortController();
+        // The request to stop is still on its way when the export has already ended.
+        for await (const _ of adapter.stream(table, exportRequest.parse({ schema: table.schema, table: table.name, format: "json" }), stop.signal)) { stop.abort(); break; }
+        expect((await adapter.probe()).state).toBe("connected");
+      }
+    } finally { await adapter.close(); }
+  });
 
   it("names each connection failure", async () => {
     expect(await probe({ password: "wrong" })).toMatchObject({ state: "auth_failed" });

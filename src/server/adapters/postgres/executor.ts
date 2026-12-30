@@ -141,6 +141,9 @@ export async function createPoolExecutor(secrets: ConnectionSecrets): Promise<Pg
         throw error;
       } finally {
         signal?.removeEventListener("abort", onAbort);
+        // The request to stop travels on its own connection and can arrive late. By then this one
+        // could be running someone else's statement, so it isn't used again.
+        if (signal?.aborted) broken ??= new Error("cancelled");
         if (!broken) {
           try {
             await client.query("ROLLBACK");
