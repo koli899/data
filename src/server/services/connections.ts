@@ -17,7 +17,7 @@ type Row = typeof connections.$inferSelect;
 type Live = { adapter: Promise<DatabaseAdapter>; openedAt: number; usedAt: number };
 
 type Store = { live: Map<string, Live>; sample?: DatabaseAdapter };
-const store: Store = ((globalThis as { __quarryLive?: Store }).__quarryLive ??= { live: new Map() });
+const store: Store = ((globalThis as { __queryLive?: Store }).__queryLive ??= { live: new Map() });
 
 const IDLE_MS = 5 * 60_000;
 /** Reopen pools now and then so a changed DNS record is picked up and checked again. */
@@ -56,7 +56,7 @@ function secretsOf(row: Row): ConnectionSecrets {
 
 function assertSupported(engine: EngineId) {
   const factory = adapterFactory(engine);
-  if (!factory) throw new ConnectionError("unsupported", `${engineInfo(engine).label} isn't supported yet. Quarry works with ${WORKING_ENGINES}.`);
+  if (!factory) throw new ConnectionError("unsupported", `${engineInfo(engine).label} isn't supported yet. These work: ${WORKING_ENGINES}.`);
   return factory;
 }
 

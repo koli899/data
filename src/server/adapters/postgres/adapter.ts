@@ -16,7 +16,7 @@ const CELL_LIMIT = 1_000;
 const RESULT_CELL_LIMIT = 100_000;
 const EXPORT_BATCH = 1_000;
 const EXPORT_ROW_CAP = 1_000_000;
-const DECLARE = "DECLARE quarry_cursor NO SCROLL CURSOR FOR ";
+const DECLARE = "DECLARE usequery_cursor NO SCROLL CURSOR FOR ";
 
 const BOOL_OID = 16;
 
@@ -143,7 +143,7 @@ export class PostgresAdapter implements DatabaseAdapter {
       .session({ timeoutMs: 10 * 60_000, mode: "read", signal }, async (s) => {
         await s.query(sql, q.params);
         for (;;) {
-          const { rows } = await s.query(`FETCH FORWARD ${EXPORT_BATCH} FROM quarry_cursor`);
+          const { rows } = await s.query(`FETCH FORWARD ${EXPORT_BATCH} FROM usequery_cursor`);
           const wait = new Promise<void>((r) => { resume = r; });
           const done = rows.length < EXPORT_BATCH;
           deliver({ rows, done });
@@ -186,7 +186,7 @@ export class PostgresAdapter implements DatabaseAdapter {
           // A SELECT may call functions that write, so write mode gets a normal transaction.
           if (spec.mode === "write") await s.query("BEGIN");
           await s.query(DECLARE + spec.sql);
-          result = await s.query(`FETCH FORWARD ${spec.limit + 1} FROM quarry_cursor`);
+          result = await s.query(`FETCH FORWARD ${spec.limit + 1} FROM usequery_cursor`);
           if (spec.mode === "write") await s.query("COMMIT");
         } else {
           result = await s.query(spec.sql);

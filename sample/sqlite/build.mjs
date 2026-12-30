@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/** QUARRY_... are the names these settings had at first. */
+const setting = (name) => process.env[`USEQUERY_${name}`] || process.env[`QUARRY_${name}`];
 
 export function buildSample(file) {
   if (existsSync(file)) throw new Error(`${file} is already there.`);
@@ -37,7 +39,7 @@ export function buildSample(file) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const folder = path.resolve(process.env.QUARRY_SQLITE_DIR || path.join(process.env.QUARRY_DATA_DIR || ".data", "sqlite"));
+  const folder = path.resolve(setting("SQLITE_DIR") || path.join(setting("DATA_DIR") || ".data", "sqlite"));
   const file = path.join(folder, "tidewater.db");
   try {
     buildSample(file);

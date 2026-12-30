@@ -45,7 +45,7 @@ const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "pa
 type Props = {
   editing?: ConnectionDto;
   onDone: (connection: ConnectionDto) => void;
-  /** Set when the helper opens the database, instead of Quarry's server. */
+  /** Set when the helper opens the database, instead of the app's server. */
   helper?: { writes: boolean };
   preset?: Partial<Pick<Values, "engine" | "host" | "port" | "database" | "username">>;
   /** The server may not reach this address, but the helper might. */
@@ -153,7 +153,7 @@ export function ConnectionForm({ editing, onDone, helper, preset, onLocal }: Pro
     setUrlNote(
       engineInfo(parsed.engine).available
         ? { tone: "ok", text: `${parsed.provider?.startsWith(engineInfo(parsed.engine).label) ? parsed.provider : `${engineInfo(parsed.engine).label}${parsed.provider ? ` on ${parsed.provider}` : ""}`} detected. The fields below are filled in.` }
-        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. Quarry connects to ${WORKING_ENGINES} so far.` },
+        : { tone: "error", text: `This is a ${engineInfo(parsed.engine).label} URL. These work so far: ${WORKING_ENGINES}.` },
     );
   };
 
@@ -266,7 +266,7 @@ export function ConnectionForm({ editing, onDone, helper, preset, onLocal }: Pro
                     </Field>
                   )}
                   {mongo && (
-                    <Field label="Sign-in database" error={errors.authSource?.message} hint="The database that holds this user. Leave it empty and Quarry finds out.">
+                    <Field label="Sign-in database" error={errors.authSource?.message} hint="The database that holds this user. Leave it empty to have it found for you.">
                       {(p) => <Input {...p} {...reg("authSource")} placeholder="admin" spellCheck={false} autoCapitalize="off" />}
                     </Field>
                   )}
@@ -355,7 +355,7 @@ function Connected({ report, engine }: { report: ConnectionReport; engine: Conne
       {report.canWrite && (
         <div className="rounded-lg bg-warn-soft p-3 text-xs text-ink-2">
           <p className="mb-0.5 flex items-center gap-1.5 text-sm font-medium text-warn"><ShieldAlert className="size-4" /> This user can write</p>
-          Quarry keeps the connection read-only, but a read-only database user is safer.
+          The app keeps the connection read-only, but a read-only database user is safer.
         </div>
       )}
     </div>

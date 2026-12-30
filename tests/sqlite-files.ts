@@ -10,12 +10,12 @@ export const ask = (sql: string, extra = {}) => queryRequest.parse({ runId: cryp
 
 /** A server of its own for one test file: a data folder, and the folder for SQLite files. Call it before importing anything from the server. */
 export function testServer() {
-  const root = mkdtempSync(path.join(tmpdir(), "quarry-sqlite-"));
+  const root = mkdtempSync(path.join(tmpdir(), "query-sqlite-"));
   const data = path.join(root, "data"), folder = path.join(root, "files");
   mkdirSync(data);
   mkdirSync(folder);
-  process.env.QUARRY_DATA_DIR = data;
-  process.env.QUARRY_SQLITE_DIR = folder;
+  process.env.USEQUERY_DATA_DIR = data;
+  process.env.USEQUERY_SQLITE_DIR = folder;
   return {
     root, data, folder,
     /** Makes a database from a script and returns its name. */

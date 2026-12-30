@@ -26,7 +26,7 @@ const connect = async (over: Partial<ConnectionSecrets> = {}) => {
 const probe = async (over: Partial<ConnectionSecrets> = {}) => (await connect(over)).probe();
 
 // Everything here happens in a database of its own, which is gone afterwards.
-const scratch = `quarry_test_${Date.now().toString(36)}`;
+const scratch = `query_test_${Date.now().toString(36)}`;
 const root = new MongoClient(`mongodb://quarry_admin:admin-password@127.0.0.1:${port}/?authSource=admin&directConnection=true`);
 let adapter: DatabaseAdapter;
 const run = (text: string, extra = {}) => adapter.execute(ask(text, extra), never);
@@ -80,7 +80,7 @@ describe("signing in", () => {
 });
 
 describe("encryption", () => {
-  const folder = mkdtempSync(path.join(tmpdir(), "quarry-mongo-"));
+  const folder = mkdtempSync(path.join(tmpdir(), "query-mongo-"));
   const at = (name: string) => path.join(folder, name);
   let secure: tls.Server, securePort: number, ca: string;
   const sockets = new Set<net.Socket>();

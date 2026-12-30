@@ -47,7 +47,7 @@ export async function resolveTarget(host: string, allowPrivate = env.allowPrivat
       throw new ConnectionError("blocked", "The helper only opens databases on this computer. To reach others on your network, start it again with --network at the end of the command.");
     }
     if (verdict === "private" && !allowPrivate) {
-      throw new ConnectionError("blocked", "This host is on a private network. Set QUARRY_ALLOW_PRIVATE_NETWORKS=true on the server to allow it.");
+      throw new ConnectionError("blocked", "This host is on a private network. Set USEQUERY_ALLOW_PRIVATE_NETWORKS=true on the server to allow it.");
     }
   }
   // Prefer IPv4: many container hosts have IPv6 DNS records but no IPv6 route.

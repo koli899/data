@@ -8,11 +8,11 @@ import { env } from "../env";
 import * as schema from "./schema";
 
 type Db = BetterSQLite3Database<typeof schema>;
-const store = globalThis as { __quarryDb?: Db };
+const store = globalThis as { __queryDb?: Db };
 
-/** Quarry's own database: accounts, encrypted connections, history and audit. */
+/** The app's own database: accounts, encrypted connections, history and audit. */
 export function db(): Db {
-  if (store.__quarryDb) return store.__quarryDb;
+  if (store.__queryDb) return store.__queryDb;
   mkdirSync(env.dataDir, { recursive: true, mode: 0o700 });
   const file = path.join(env.dataDir, "quarry.db");
   // Owner only, whatever the folder allows. SQLite gives its -wal and -shm files the same mode.
@@ -24,5 +24,5 @@ export function db(): Db {
   sqlite.pragma("busy_timeout = 5000");
   const instance = drizzle(sqlite, { schema });
   migrate(instance, { migrationsFolder: path.join(/* turbopackIgnore: true */ process.cwd(), "drizzle") });
-  return (store.__quarryDb = instance);
+  return (store.__queryDb = instance);
 }

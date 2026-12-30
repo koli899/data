@@ -16,7 +16,7 @@ const WAYS: { id: string; icon: LucideIcon; title: string; note: string }[] = [
   { id: "backup", icon: FileUp, title: "Drop a backup", note: "A .sql file, opened in this browser" },
 ];
 
-/** Four ways to a database. The first goes through Quarry's server, and the others never do. */
+/** Four ways to a database. The first goes through the app's server, and the others never do. */
 export function NewConnection({ onDone }: { onDone: (connection: ConnectionDto) => void }) {
   const [params, setParams] = useUrlState();
   const [preset, setPreset] = useState<ComponentProps<typeof ConnectionForm>["preset"]>();

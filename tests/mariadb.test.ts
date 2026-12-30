@@ -113,7 +113,7 @@ describe.runIf(extras)("what only MariaDB has", () => {
       "SELECT NEXTVAL(ticket_numbers)", "SELECT NEXT VALUE FOR ticket_numbers", "SELECT SETVAL(ticket_numbers, 99)",
       "ANALYZE TABLE prices", "ANALYZE UPDATE prices SET price = 1", "ANALYZE FORMAT=JSON DELETE FROM prices",
       "BEGIN NOT ATOMIC COMMIT; DELETE FROM prices; END", "EXECUTE IMMEDIATE 'DELETE FROM prices'", "SET STATEMENT max_statement_time = 0 FOR DELETE FROM prices",
-      "INSERT INTO prices VALUES (5, 5) RETURNING id", "SELECT 1 /*M! INTO OUTFILE '/tmp/quarry.txt' */", "CREATE OR REPLACE TABLE prices (id INT)", "DELETE HISTORY FROM prices",
+      "INSERT INTO prices VALUES (5, 5) RETURNING id", "SELECT 1 /*M! INTO OUTFILE '/tmp/query.txt' */", "CREATE OR REPLACE TABLE prices (id INT)", "DELETE HISTORY FROM prices",
     ]) await blocked(sql);
     expect(await history()).toEqual(before);
   });

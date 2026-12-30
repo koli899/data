@@ -55,7 +55,7 @@ const SAFEGUARDS = [
 const names = (available: boolean) => ENGINES.filter((e) => e.available === available).map((e) => e.label).join(", ").replace(/, ([^,]*)$/, " and $1");
 const QUESTIONS = [
   ["Can it change my database?", "Not unless you let it. Every connection starts read-only. If you turn writing on, each statement that changes something still asks first. For a database that matters, also connect with a role that can only read."],
-  ["Which databases does it work with?", `${names(true)} today. MySQL needs version 8.0.16 or later, MariaDB 10.5 or later, and MongoDB 5.0 or later. A SQLite file has to be on the server ${BRAND.name} runs on. ${names(false)} is planned, and the connection form says so.`],
+  ["Which databases does it work with?", `${names(true)} today. MySQL needs version 8.0.16 or later, MariaDB 10.5 or later, and MongoDB 5.0 or later. A SQLite file has to be on the server the app runs on. ${names(false)} is planned, and the connection form says so.`],
   ["Do I need a database to try it?", "No. Every account can open a sample database: a made-up coffee importer with 22 tables and 180,000 rows, running on real PostgreSQL."],
   ["Does it copy my data?", `No. ${BRAND.name} reads the structure to draw it, and reads rows when you open them. It keeps your connections, saved queries and query history, and nothing else from your database.`],
   ["Will it cope with a big schema?", "Yes. Rows come a page at a time from the database, and large diagrams are grouped so related tables stay together. We’ve tried it with 320 tables."],
@@ -74,7 +74,7 @@ const wrap = "mx-auto max-w-7xl px-5 md:px-8 2xl:max-w-[92rem]";
 
 export default async function LandingPage() {
   const user = await currentUser();
-  const start = user ? { href: "/connections", label: `Open ${BRAND.name}` } : env.allowSignups ? { href: "/sign-up", label: "Create an account" } : { href: "/sign-in", label: "Sign in" };
+  const start = user ? { href: "/connections", label: "Open the app" } : env.allowSignups ? { href: "/sign-up", label: "Create an account" } : { href: "/sign-in", label: "Sign in" };
   return (
     <div className="bg-canvas">
       <a href="#main" className="sr-only z-50 rounded-md bg-ink px-3 py-2 text-canvas focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
@@ -229,7 +229,7 @@ export default async function LandingPage() {
           </div>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3 text-sm text-ink-2">
             {NAV.map(([label, href]) => <a key={href} href={href} className="hover:text-ink">{label}</a>)}
-            <Link href={user ? "/connections" : "/sign-in"} className="font-medium text-ink hover:underline">{user ? `Open ${BRAND.name}` : "Sign in"}</Link>
+            <Link href={user ? "/connections" : "/sign-in"} className="font-medium text-ink hover:underline">{user ? "Open the app" : "Sign in"}</Link>
           </nav>
         </footer>
       </div>

@@ -100,7 +100,7 @@ function StatusPill({ connection }: { connection: ConnectionDto }) {
       </PopoverTrigger>
       <PopoverContent align="start">
         <p className="flex items-center gap-2 font-medium"><StatusDot state={shown} /> {label}</p>
-        <p className="mt-1 text-xs text-ink-2">{state === "connected" ? (connection.isSample ? "Built-in sample data, running inside Quarry." : placeOf(connection)) : message}</p>
+        <p className="mt-1 text-xs text-ink-2">{state === "connected" ? (connection.isSample ? "Built-in sample data, running inside the app." : placeOf(connection)) : message}</p>
         <p className="mt-1 text-xs text-ink-2">{connection.allowWrites ? "Writes are allowed after confirmation." : "Read-only."}</p>
         {(connection.isSample || hasSettings(connection)) && <Button size="sm" className="mt-3 w-full" loading={reconnect.isPending}
           onClick={() => reconnect.mutate(connection.id, { onSuccess: (r) => (r.state === "connected" ? toast.success("Connected") : toast.error(r.message)), onError: (e) => toast.error(errorMessage(e)) })}>

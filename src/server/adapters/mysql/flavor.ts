@@ -9,7 +9,7 @@ import { ConnectionError } from "../../http/errors";
 export type Flavor = {
   engine: "mysql" | "mariadb";
   label: string;
-  /** The oldest version with everything Quarry relies on. */
+  /** The oldest version with everything the app relies on. */
   oldest: [major: number, minor: number, patch: number];
   /** Assignments for SET that begin every session. */
   readOnly: string;
@@ -45,13 +45,13 @@ export const atLeast = (version: string, [major, minor, patch]: Flavor["oldest"]
 
 /** Reads what SELECT VERSION() said. A server that is too old, or isn't what it was taken for, gets a clear answer instead of odd failures. */
 export function readVersion(raw: string, flavor: Flavor): string {
-  if (/tidb/i.test(raw)) throw new ConnectionError("unsupported", `This server is TiDB, not ${flavor.label}. Quarry doesn't support TiDB yet.`);
+  if (/tidb/i.test(raw)) throw new ConnectionError("unsupported", `This server is TiDB, not ${flavor.label}. TiDB isn't supported yet.`);
   // Many hosts call MariaDB "MySQL", so this mix-up is common and easy to put right.
   const real = /mariadb/i.test(raw) ? MARIADB : MYSQL;
   if (real !== flavor) throw new ConnectionError("wrong_engine", `This server is ${real.label}, not ${flavor.label}. Choose ${real.label} as the engine and connect again.`, real.engine);
   const version = /^\d+\.\d+\.\d+/.exec(raw)?.[0] ?? raw;
   if (!atLeast(version, flavor.oldest)) {
-    throw new ConnectionError("unsupported", `This server runs ${flavor.label} ${version}. Quarry needs ${flavor.label} ${flavor.oldest.join(".").replace(/\.0$/, "")} or newer.`);
+    throw new ConnectionError("unsupported", `This server runs ${flavor.label} ${version}. ${flavor.label} ${flavor.oldest.join(".").replace(/\.0$/, "")} or newer is needed.`);
   }
   return version;
 }

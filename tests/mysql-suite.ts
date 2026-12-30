@@ -295,12 +295,12 @@ describe.runIf(up)(maria ? "MariaDB" : "MySQL", () => {
         await blocked("SET SESSION transaction_read_only = 0");
         await blocked("CREATE TABLE zz (a INT)");
         await blocked("WITH d AS (SELECT 1) DELETE FROM payments");
-        await blocked("SELECT * FROM orders LIMIT 1 INTO OUTFILE '/tmp/quarry.txt'");
-        await blocked("SELECT 1 /*!50000 INTO OUTFILE '/tmp/quarry.txt' */");
-        await blocked("SELECT '\\'' , ' INTO OUTFILE '/tmp/quarry.txt");
+        await blocked("SELECT * FROM orders LIMIT 1 INTO OUTFILE '/tmp/query.txt'");
+        await blocked("SELECT 1 /*!50000 INTO OUTFILE '/tmp/query.txt' */");
+        await blocked("SELECT '\\'' , ' INTO OUTFILE '/tmp/query.txt");
         // A no-break space doesn't start a comment, and a control character does.
-        await blocked("SELECT 1 --\u00a0 INTO @quarry FROM (SELECT 1 AS `\u00a0`) t");
-        await blocked("SELECT 1 --\u0001 '\n INTO @quarry -- '");
+        await blocked("SELECT 1 --\u00a0 INTO @query FROM (SELECT 1 AS `\u00a0`) t");
+        await blocked("SELECT 1 --\u0001 '\n INTO @query -- '");
         await blocked("SELECT id FROM orders WHERE id = 1 FOR UPDATE");
         await blocked("TABLE tags INTO @x");
         await blocked("LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE tags");

@@ -1,7 +1,7 @@
 import type { EngineId } from "./metadata";
 
 /**
- * Databases that Quarry's own server never sees. Everything about them stays in the browser and,
+ * Databases that the app's own server never sees. Everything about them stays in the browser and,
  * for a live one, in the helper: a small program that runs on the same computer.
  *
  * - helper: a live database, reached through the helper
@@ -18,8 +18,8 @@ export const HELPER_PORTS = [4983, 4984, 4985];
 export const HELPER_ORIGINS = HELPER_PORTS.map((port) => `http://127.0.0.1:${port}`);
 /** Raise it when the page and the helper stop understanding each other. */
 export const HELPER_PROTOCOL = 1;
-export const HELPER_NAME = "quarry-connect";
-export const CODE_HEADER = "x-quarry-code";
+export const HELPER_NAME = "usequery-connect";
+export const CODE_HEADER = "x-usequery-code";
 
 export type HelperHello = { name: typeof HELPER_NAME; protocol: number; version: string; /** Started with --allow-writes. */ writes: boolean };
 export type FoundDatabase = { engine: EngineId; port: number; version: string | null };

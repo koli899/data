@@ -32,7 +32,7 @@ async function permission(): Promise<PermissionState | "unknown"> {
 
 const failure = (state: ConnectionState, message: string) => new ApiError("connection", message, { state });
 const MISSING = "The helper isn't running on this computer. Start it, then try again.";
-const BLOCKED = "This browser doesn't let Quarry reach programs on this computer. Allow it in the site settings, next to the address.";
+const BLOCKED = "This browser doesn't let this page reach programs on this computer. Allow it in the site settings, next to the address.";
 
 const ask = (origin: string, path: string, { method, body, signal }: ApiInit) => {
   const { codes, owner } = useLocal.getState();
@@ -44,7 +44,7 @@ const ask = (origin: string, path: string, { method, body, signal }: ApiInit) =>
 };
 
 async function locate(): Promise<{ origin: string; response: Response } | null> {
-  // More than one can be running, for another account or another copy of Quarry.
+  // More than one can be running, for another account or another copy of the app.
   let refused: { origin: string; response: Response } | null = null;
   for (const origin of [...HELPER_ORIGINS].sort((a, b) => Number(b === base) - Number(a === base))) {
     try {
@@ -73,12 +73,12 @@ export async function helperStatus(asked: boolean): Promise<HelperStatus> {
   return hello.protocol === HELPER_PROTOCOL ? { state: "ready", hello } : { state: "outdated" };
 }
 
-/** Sends one request to the helper. Rows and passwords go straight there, never through Quarry's server. */
+/** Sends one request to the helper. Rows and passwords go straight there, never through the app's server. */
 export async function helperFetch(path: string, init: ApiInit = {}): Promise<Response> {
   const allowed = await permission();
   if (allowed === "denied") throw failure("helper_blocked", BLOCKED);
   // Asking for permission out of nowhere, while a page loads, would only be refused.
-  if (allowed === "prompt") throw failure("helper_missing", "Quarry needs your permission to reach the helper. Open this connection's settings to give it.");
+  if (allowed === "prompt") throw failure("helper_missing", "This page needs your permission to reach the helper. Open this connection's settings to give it.");
   let response: Response;
   try {
     if (!base && !(await locate())) throw new TypeError("no helper");

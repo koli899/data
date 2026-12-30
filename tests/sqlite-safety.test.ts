@@ -50,7 +50,7 @@ describe("which files open", () => {
     await expect(locate("shop.db\0.txt")).rejects.toMatchObject({ state: "file_missing" });
   });
 
-  it("never opens Quarry's own database, even when the folder is set to where it is", async () => {
+  it("never opens the app's own database, even when the folder is set to where it is", async () => {
     const wide = { dataDir: server.data, sqliteDir: server.root };
     await expect(locate("data/quarry.db", wide)).rejects.toMatchObject({ state: "file_outside" });
     await expect(locate("quarry.db", { ...wide, sqliteDir: server.data })).rejects.toMatchObject({ state: "file_outside" });
@@ -111,7 +111,7 @@ describe("what may run", () => {
       "WITH d AS (SELECT 1) DELETE FROM items", "WITH d AS (SELECT 1) INSERT INTO items (name) SELECT 'x' FROM d RETURNING *", "/* a */ DELETE FROM items", "SELECT 1 /* ; */; DROP TABLE items; -- ",
       "VACUUM", `VACUUM INTO '${made}'`, `ATTACH '${other}' AS o`, `ATTACH '${made}' AS o`, "DETACH main", "REINDEX", "ANALYZE", "BEGIN", "COMMIT", "SAVEPOINT a",
       "PRAGMA journal_mode = WAL", "PRAGMA user_version = 7", "PRAGMA writable_schema = ON", "PRAGMA query_only = OFF", "PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA application_id(5)", "PRAGMA optimize",
-      `EXPLAIN SELECT 1; ATTACH '${other}' AS o`, "SELECT load_extension('x')", "SELECT writefile('/tmp/quarry.txt', 'x')", "SELECT readfile('/etc/passwd')", "SELECT fts3_tokenizer('simple', x'00')",
+      `EXPLAIN SELECT 1; ATTACH '${other}' AS o`, "SELECT load_extension('x')", "SELECT writefile('/tmp/query.txt', 'x')", "SELECT readfile('/etc/passwd')", "SELECT fts3_tokenizer('simple', x'00')",
     ]) await refused(read(sql), sql);
     expect((await read("SELECT count(*) FROM items")).rows).toEqual([["3"]]);
     expect(existsSync(made)).toBe(false);
@@ -125,7 +125,7 @@ describe("what may run", () => {
       await expect(raw.session({ timeoutMs: 5_000, mode: "read" }, (s) => s.run(sql, 10, 100)), sql).rejects.toBeDefined();
     }
     for (const sql of [`ATTACH '${other}' AS o`, `VACUUM INTO '${made}'`, `/**/ vacuum main into '${made}'`]) {
-      await expect(raw.session({ timeoutMs: 5_000, mode: "write" }, (s) => s.run(sql, 10, 100)), sql).rejects.toMatchObject({ code: "QUARRY_REFUSED" });
+      await expect(raw.session({ timeoutMs: 5_000, mode: "write" }, (s) => s.run(sql, 10, 100)), sql).rejects.toMatchObject({ code: "STATEMENT_REFUSED" });
     }
     expect(existsSync(made)).toBe(false);
   });
@@ -255,7 +255,7 @@ describe("saved connections", () => {
   const file = { name: "Shop", engine: "sqlite", host: "db.example.com", port: 5432, database: "kept.db", username: "ana", password: "typed-by-mistake", sslMode: "prefer", color: 1, allowWrites: false } as const;
   const server2 = { ...file, name: "Crm", engine: "postgres", database: "crm", password: "hunter2" } as const;
   beforeAll(async () => {
-    // Quarry's own database gets its real tables here instead of the stand-in from above.
+    // The app's own database gets its real tables here instead of the stand-in from above.
     rmSync(path.join(server.data, "quarry.db"));
     rmSync(path.join(server.folder, "hard.db"));
     server.make("kept.db", SHOP);

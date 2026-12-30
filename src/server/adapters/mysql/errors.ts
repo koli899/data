@@ -31,7 +31,7 @@ export function toConnectionError(error: unknown): AppError {
   if (code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED") {
     return new ConnectionError("ssl_error", "The server wants the password over an encrypted connection. Set SSL to Require, and turn on TLS on the server if it's off.");
   }
-  if (code === "AUTH_SWITCH_PLUGIN_ERROR") return new ConnectionError("auth_failed", "This user signs in with a method Quarry doesn't support. Use a user with a normal password.");
+  if (code === "AUTH_SWITCH_PLUGIN_ERROR") return new ConnectionError("auth_failed", "This user signs in with a method that isn't supported. Use a user with a normal password.");
   if (TLS_CODES.test(code) || /certificate/i.test(message)) {
     return new ConnectionError("ssl_error", "The server's certificate couldn't be verified. Add its CA certificate, or set SSL to Require to skip verification.");
   }

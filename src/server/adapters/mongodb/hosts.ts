@@ -25,7 +25,7 @@ export async function findSeeds({ host, port }: Pick<ConnectionSecrets, "host" |
   const records = await resolveSrv(`_mongodb._tcp.${host}`).catch(() => []);
   if (!records.length) throw new ConnectionError("host_not_found", `DNS has no MongoDB servers listed for ${host}. Check the spelling. A cluster that was paused or deleted also disappears from DNS.`);
   // Without this check, whoever controls the DNS record could point the password at somebody else's server.
-  if (records.some((r) => !r.name.toLowerCase().replace(/\.$/, "").endsWith(`.${parent(host)}`))) throw new ConnectionError("blocked", "The DNS record for this address names servers in a different domain, so Quarry won't connect to them.");
+  if (records.some((r) => !r.name.toLowerCase().replace(/\.$/, "").endsWith(`.${parent(host)}`))) throw new ConnectionError("blocked", "The DNS record for this address names servers in a different domain, so the app won't connect to them.");
   const text = await resolveTxt(host).catch(() => []);
   const given = new URLSearchParams(text[0]?.join("") ?? "");
   return { list: records.slice(0, MAX_SEEDS).map((r) => ({ host: r.name.replace(/\.$/, ""), port: r.port })), srv: true, authSource: given.get("authSource"), loadBalanced: given.get("loadBalanced") === "true" };

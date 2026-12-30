@@ -16,14 +16,14 @@ const PARTS: Record<string, string> = {
 };
 
 /** jsonb rather than json: its text has no line breaks, which psql would decorate and terminals would split. */
-export const STRUCTURE_SQL = `SELECT jsonb_build_object('quarry', 1,\n${Object.entries(PARTS)
+export const STRUCTURE_SQL = `SELECT jsonb_build_object('usequery', 1,\n${Object.entries(PARTS)
   .map(([part, sql]) => `'${part}', (SELECT coalesce(jsonb_agg(q), '[]') FROM (${sql.replace(/\s+/g, " ").trim()}) q)`)
   .join(",\n")})::text AS structure;`;
 
 const text = z.string(), flag = z.boolean(), whole = z.number();
 const list = z.array(text);
 const pasted = z.object({
-  quarry: z.literal(1),
+  usequery: z.literal(1),
   info: z.array(z.object({ db: text, usr: text, version: text, replica: flag })).length(1),
   siblings: z.array(z.object({ name: text, size: whole.nullable(), current: flag })),
   schemas: z.array(z.object({ name: text, comment: text.nullable() })),
@@ -68,7 +68,7 @@ export function readStructure(input: string): PastedStructure {
   }
   const parsed = pasted.safeParse(json);
   if (!parsed.success) throw new Error("This isn't the result of the query above. Copy the query again, run it, and paste everything it returns.");
-  const { views, quarry: _, ...catalog } = parsed.data;
+  const { views, usequery: _, ...catalog } = parsed.data;
   const snapshot = buildSnapshot({ ...catalog, idxs: catalog.idxs.map((i) => ({ ...i, cols: i.cols ?? [] })) } satisfies Catalog);
   const ids = new Map(catalog.rels.map((r) => [r.oid, tableId(r.schema, r.name)]));
   return { snapshot, definitions: Object.fromEntries(views.flatMap((v) => (v.def && ids.has(v.rel) ? [[ids.get(v.rel)!, v.def]] : []))) };

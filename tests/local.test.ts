@@ -22,7 +22,7 @@ const { helperStatus } = await import("@/lib/local/helper");
 
 const input = { name: "Shop", engine: "postgres", host: "localhost", port: 5432, database: "shop", username: "me", password: "top-secret", sslMode: "prefer", color: 1, allowWrites: false };
 const toServer = () => calls.filter((c) => c.url.startsWith("/api"));
-const HELLO = { name: "quarry-connect", protocol: 1, version: "0.1.0", writes: false };
+const HELLO = { name: "usequery-connect", protocol: 1, version: "0.1.0", writes: false };
 const helper = (respond: (path: string, init: RequestInit) => unknown) => (url: string, init: RequestInit) => {
   if (!url.startsWith("http://127.0.0.1:4983")) return url.startsWith("/api") ? Response.json([]) : Promise.reject(new TypeError("Failed to fetch"));
   const path = url.slice("http://127.0.0.1:4983".length);

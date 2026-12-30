@@ -8,7 +8,7 @@ export type SslMode = (typeof SSL_MODES)[number];
 
 export const CONNECTION_COLORS = [1, 2, 3, 4, 5, 6] as const;
 
-/** Every engine but SQLite, which is a file on Quarry's own server, needs an address and a user. */
+/** Every engine but SQLite, which is a file on the app's own server, needs an address and a user. */
 export const isFile = (engine: EngineId) => engine === "sqlite";
 export const NO_SERVER = { host: "", port: 0, username: "", sslMode: "disable" } as const;
 
@@ -77,14 +77,14 @@ export type ConnectionDto = {
   port: number;
   database: string;
   username: string;
-  /** Empty when it was left for Quarry to find out. */
+  /** Empty when it was left for the app to find out. */
   authSource: string;
   sslMode: SslMode;
   hasCa: boolean;
   color: number;
   allowWrites: boolean;
   isSample: boolean;
-  /** Kept in this browser and unknown to Quarry's server. Absent for every other connection. */
+  /** Kept in this browser and unknown to the app's server. Absent for every other connection. */
   local?: LocalKind;
   createdAt: string;
   lastConnectedAt: string | null;
@@ -97,7 +97,7 @@ export const hasSettings = (c: Pick<ConnectionDto, "isSample" | "local">) => !c.
 export const placeOf = (c: Pick<ConnectionDto, "engine" | "host" | "port" | "database" | "username" | "local">) =>
   c.local === "copy" || c.local === "structure" || isFile(c.engine) ? c.database : `${c.username && `${c.username}@`}${c.host}${isSrv(c) || c.host.includes(",") ? "" : `:${c.port}`}/${c.database}`;
 
-/** A SQLite file that Quarry may open. The name is its path inside the server's folder. */
+/** A SQLite file that the app may open. The name is its path inside the server's folder. */
 export type SqliteFile = { name: string; sizeBytes: number };
 export type SqliteFiles = {
   files: SqliteFile[];

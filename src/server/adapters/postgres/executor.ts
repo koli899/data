@@ -55,7 +55,7 @@ export async function createPoolExecutor(secrets: ConnectionSecrets): Promise<Pg
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     keepAlive: true,
-    application_name: "quarry",
+    application_name: "usequery",
     // Finishing a TCP handshake is not the same as getting an answer.
     query_timeout: 11 * 60_000,
   });

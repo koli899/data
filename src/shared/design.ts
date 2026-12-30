@@ -254,7 +254,7 @@ export function draftSql(draft: Draft, snapshot: DatabaseSnapshot): string {
   if (dialect === "mongo") return mongoScript(draft, snapshot);
   const ident = (name: string) => quoteIdent(name, dialect);
   const place = (t: DraftTable) => qualified(t.schema, t.name, dialect);
-  // Databases Quarry isn't showing are still there, so they must not be created again.
+  // Databases the app isn't showing are still there, so they must not be created again.
   const existing = new Set([...snapshot.schemas, ...(mysql ? snapshot.siblings : [])].map((s) => s.name));
   const fresh = draft.tables.filter((t) => !t.existing);
   const define = (c: DraftColumn, soloKey: boolean) => {

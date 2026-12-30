@@ -77,7 +77,7 @@ export async function createPoolExecutor(secrets: ConnectionSecrets, flavor: Fla
     database: secrets.database,
     charset: "utf8mb4",
     connectTimeout: CONNECT_TIMEOUT_MS,
-    connectAttributes: { program_name: "quarry" },
+    connectAttributes: { program_name: "usequery" },
     ...(encrypted ? { ssl: { rejectUnauthorized: verify, verifyIdentity: verify, ...(secrets.sslCa ? { ca: secrets.sslCa } : {}) } } : {}),
     // Without TLS this lets whoever sits on the network path ask for the password, so only on a private network.
     allowPublicKeyRetrieval: classifyAddress(address) === "private",

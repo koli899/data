@@ -1,6 +1,6 @@
-// Builds the two programs that open databases outside of Quarry's server, and puts them in public/vendor/local:
+// Builds the two programs that open databases outside of the app's server, and puts them in public/vendor/local:
 //   copy-worker.js          a PostgreSQL that runs in the browser, for dropped backups
-//   quarry-connect-*.tgz    the helper, as a package that npx can run straight from this address
+//   usequery-connect-*.tgz    the helper, as a package that npx can run straight from this address
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -35,11 +35,11 @@ const names = /EXTENSIONS = \[([^\]]*)\]/.exec(readFileSync(path.join(root, "src
 for (const name of names) cpSync(path.join(pglite, `${name}.tar.gz`), path.join(out, "extensions", `${name}.tar.gz`), { dereference: true });
 
 // The helper: one file with everything in it, so that npx has nothing else to download.
-const pack = mkdtempSync(path.join(tmpdir(), "quarry-helper-"));
+const pack = mkdtempSync(path.join(tmpdir(), "usequery-helper-"));
 try {
   cpSync(path.join(root, "helper"), pack, { recursive: true });
   const helper = build({
-    ...shared, entryPoints: ["src/local/helper/main.ts"], outfile: path.join(pack, "quarry-connect.mjs"), platform: "node", target: "node20",
+    ...shared, entryPoints: ["src/local/helper/main.ts"], outfile: path.join(pack, "usequery-connect.mjs"), platform: "node", target: "node20",
     define: { HELPER_VERSION: JSON.stringify(version) },
     // Optional parts of the drivers. They ask for them and carry on without.
     external: ["pg-native", "kerberos", "@mongodb-js/zstd", "@aws-sdk/credential-providers", "gcp-metadata", "snappy", "socks", "aws4", "mongodb-client-encryption", "cardinal"],
@@ -49,8 +49,8 @@ try {
   execFileSync("npm", ["pack", "--silent", "--pack-destination", out], { cwd: pack, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
   const made = path.join(out, readdirSync(out).find((name) => name.endsWith(".tgz")));
   // npx remembers a package by its address, so a new version needs a new one.
-  const hash = createHash("sha256").update(readFileSync(path.join(pack, "quarry-connect.mjs"))).digest("hex").slice(0, 8);
-  const name = `quarry-connect-${version}-${hash}.tgz`;
+  const hash = createHash("sha256").update(readFileSync(path.join(pack, "usequery-connect.mjs"))).digest("hex").slice(0, 8);
+  const name = `usequery-connect-${version}-${hash}.tgz`;
   renameSync(made, path.join(out, name));
   writeFileSync(path.join(out, "helper.json"), JSON.stringify({ file: name, version }));
 } finally {

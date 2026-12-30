@@ -19,7 +19,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     });
   } catch (error) {
     if ((error as Error).name === "AbortError") throw error;
-    throw new ApiError("network", "Can't reach the Quarry server. Check your connection and try again.");
+    throw new ApiError("network", "Can't reach the app's server. Check your connection and try again.");
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {

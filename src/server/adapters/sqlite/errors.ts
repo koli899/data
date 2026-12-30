@@ -6,13 +6,13 @@ import type { ChildError } from "./processes";
 const REFUSED: Record<string, () => AppError> = {
   write: () => new AppError("write_blocked", "Only statements that read are allowed in read-only mode."),
   no_effect: () => new AppError("query", "This has no effect here. Every statement runs on its own and is saved when it ends, so leave out BEGIN, COMMIT and settings, and run the rest."),
-  vacuum_into: () => new AppError("write_blocked", "VACUUM INTO would write another file on the server, so Quarry doesn't run it."),
+  vacuum_into: () => new AppError("write_blocked", "VACUUM INTO would write another file on the server, so it can't run here."),
 };
 
 /** What went wrong with the file itself, or null when it's about the statement. */
 function fileProblem(code: string): AppError | null {
   if (/^SQLITE_(BUSY|LOCKED)/.test(code)) return new AppError("conflict", "Another program is writing to this file. Try again in a moment.");
-  if (/^SQLITE_(NOTADB|CORRUPT)/.test(code)) return new ConnectionError("file_unreadable", "This file is damaged, or it isn't a SQLite database. If it's encrypted, for example with SQLCipher, Quarry can't open it.");
+  if (/^SQLITE_(NOTADB|CORRUPT)/.test(code)) return new ConnectionError("file_unreadable", "This file is damaged, or it isn't a SQLite database. If it's encrypted, for example with SQLCipher, it can't be opened here.");
   if (code === "SQLITE_READONLY_ROLLBACK") return new ConnectionError("file_unreadable", "A program stopped while it was writing to this file. Open the file once with that program, so it can put things right.");
   if (/^SQLITE_READONLY/.test(code)) return new AppError("write_blocked", "The server isn't allowed to change this file. Check the permissions of the file and its folder.");
   if (/^SQLITE_CANTOPEN/.test(code)) return new ConnectionError("file_unreadable", "SQLite couldn't open this file. If it uses write-ahead logging, the server also needs to be allowed to write to its folder.");
@@ -61,7 +61,7 @@ export function toQueryError(error: unknown, sql = ""): AppError {
   const e = childError(error);
   // SQLite didn't say this, so it's a fault of ours. Don't blame the statement for it.
   if (!e) throw error;
-  if (e.code === "QUARRY_REFUSED") return REFUSED[e.message]();
+  if (e.code === "STATEMENT_REFUSED") return REFUSED[e.message]();
   const file = fileProblem(e.code ?? "");
   if (file) return file;
   const position = sql ? locate(e.message, sql) : null;

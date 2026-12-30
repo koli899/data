@@ -51,11 +51,11 @@ function setup(monaco: Api) {
     { token: "comment", foreground: comment }, { token: "predefined.sql", foreground: str }, { token: "string.sql", foreground: str }, { token: "number.sql", foreground: num }, { token: "comment.sql", foreground: comment },
     { token: "type.identifier.js", foreground: str }, { token: "regexp", foreground: str },
   ];
-  monaco.editor.defineTheme("quarry-light", {
+  monaco.editor.defineTheme("query-light", {
     base: "vs", inherit: true, rules: rules("22292b", "0b7466", "a8521b", "6c7678"),
     colors: { ...plainBrackets("#384245"), "editor.background": "#fdfefe", "editor.foreground": "#384245", "editorLineNumber.foreground": "#a5adaf", "editorLineNumber.activeForeground": "#384245", "editor.lineHighlightBackground": "#f3f6f6", "editor.lineHighlightBorder": "#00000000", "editor.selectionBackground": "#cfe6e1", "editorCursor.foreground": "#0b7466", "editorSuggestWidget.background": "#ffffff", "editorSuggestWidget.border": "#d9dede", "editorSuggestWidget.selectedBackground": "#e9eeee", "editorSuggestWidget.selectedForeground": "#1c2325", "editorSuggestWidget.highlightForeground": "#0b7466", "editorSuggestWidget.focusHighlightForeground": "#0b7466", "editorWidget.border": "#d9dede" },
   });
-  monaco.editor.defineTheme("quarry-dark", {
+  monaco.editor.defineTheme("query-dark", {
     base: "vs-dark", inherit: true, rules: rules("e8eded", "57c4b0", "e29a62", "7f8b8d"),
     colors: { ...plainBrackets("#b9c3c4"), "editor.background": "#131819", "editor.foreground": "#b9c3c4", "editorLineNumber.foreground": "#566163", "editorLineNumber.activeForeground": "#b9c3c4", "editor.lineHighlightBackground": "#191f20", "editor.lineHighlightBorder": "#00000000", "editor.selectionBackground": "#21473f", "editorCursor.foreground": "#57c4b0", "editorSuggestWidget.background": "#1b2122", "editorSuggestWidget.border": "#2c3536", "editorSuggestWidget.selectedBackground": "#283031", "editorSuggestWidget.selectedForeground": "#ffffff", "editorSuggestWidget.highlightForeground": "#57c4b0", "editorSuggestWidget.focusHighlightForeground": "#57c4b0", "editorWidget.border": "#2c3536" },
   });
@@ -106,10 +106,10 @@ export function SqlEditor({ tabId, value, onChange, snapshot, failure, onRun, on
     const model = editor.current?.getModel();
     if (!model || !monaco.current) return;
     const { MarkerSeverity, editor: api } = monaco.current;
-    if (!failure || failure.line === null) return api.setModelMarkers(model, "quarry", []);
+    if (!failure || failure.line === null) return api.setModelMarkers(model, "query", []);
     const word = model.getWordAtPosition({ lineNumber: Math.min(failure.line, model.getLineCount()), column: failure.column ?? 1 });
     const column = failure.column ?? 1;
-    api.setModelMarkers(model, "quarry", [{ severity: MarkerSeverity.Error, message: [failure.message, failure.hint].filter(Boolean).join("\n"), startLineNumber: failure.line, endLineNumber: failure.line, startColumn: word?.startColumn ?? column, endColumn: word?.endColumn ?? column + 1 }]);
+    api.setModelMarkers(model, "query", [{ severity: MarkerSeverity.Error, message: [failure.message, failure.hint].filter(Boolean).join("\n"), startLineNumber: failure.line, endLineNumber: failure.line, startColumn: word?.startColumn ?? column, endColumn: word?.endColumn ?? column + 1 }]);
   }, [failure, tabId]);
 
   const onMount: OnMount = (instance, api) => {
@@ -155,9 +155,9 @@ export function SqlEditor({ tabId, value, onChange, snapshot, failure, onRun, on
 
   return (
     <Editor
-      path={`quarry://${tabId}.sql`}
+      path={`query://${tabId}.sql`}
       language={LANGUAGE[dialectOf(snapshot.engine)]}
-      theme={`quarry-${theme}`}
+      theme={`query-${theme}`}
       value={value}
       onChange={(v) => onChange(v ?? "")}
       beforeMount={(m) => setup(m as unknown as Api)}

@@ -6,7 +6,7 @@ const open = () => (opened ??= new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open("quarry-local", 1);
   request.onupgradeneeded = () => request.result.createObjectStore(STORE);
   request.onsuccess = () => resolve(request.result);
-  request.onerror = () => { opened = null; reject(new Error("This browser doesn't let Quarry keep data here. A private window can be the reason.")); };
+  request.onerror = () => { opened = null; reject(new Error("This browser doesn't let this page keep data here. A private window can be the reason.")); };
 }));
 
 async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore, give: (value: T) => void) => void): Promise<T> {

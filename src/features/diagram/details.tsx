@@ -148,7 +148,7 @@ function RelationDetails({ relation: r, snapshot, connectionId, onCenter }: Comm
           {side("Target", target, r.targetColumns)}
         </div>
         <Section title={found ? "Found in the data" : "Constraint"}>
-          {found && <p className="mb-1.5 text-xs text-ink-2">MongoDB doesn’t declare references. Quarry looked up {plural(found.checked, "id")} from {source.name}, and {found.matched === found.checked ? (found.checked === 1 ? "it exists" : "all of them exist") : `${formatNumber(found.matched)} of them exist`} in {target.name}.</p>}
+          {found && <p className="mb-1.5 text-xs text-ink-2">MongoDB doesn’t declare references. The app looked up {plural(found.checked, "id")} from {source.name}, and {found.matched === found.checked ? (found.checked === 1 ? "it exists" : "all of them exist") : `${formatNumber(found.matched)} of them exist`} in {target.name}.</p>}
           <dl>
             {!found && <>
               {fact("Name", <span className="font-mono text-xs">{r.name}</span>)}

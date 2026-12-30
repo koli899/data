@@ -116,7 +116,7 @@ const FOREIGN_KEY = /^\s*CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY .*?(?: ON DELET
 
 /**
  * MariaDB hides ON DELETE and ON UPDATE from users who may only SELECT, which is the kind of
- * user Quarry asks for. SHOW CREATE TABLE tells them, so it fills in what the catalog left out.
+ * user the app asks for. SHOW CREATE TABLE tells them, so it fills in what the catalog left out.
  */
 async function fillRules(session: MysqlSession, keys: Cell[][]) {
   const until = Date.now() + RULES_BUDGET_MS;

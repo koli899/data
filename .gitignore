@@ -41,6 +41,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# quarry local data: accounts, encrypted connections, sample database
+# local data: accounts, encrypted connections, sample database
 /.data/
 /public/vendor/

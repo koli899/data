@@ -45,12 +45,12 @@ export function toConnectionError(error: unknown, sslMode?: SslMode): AppError {
   if (all.some((e) => codeOf(e) === 13)) return new ConnectionError("auth_failed", needsLogin(error) ? "This server asks for a username and password." : "This user isn't allowed to open this database.");
   if (is(/^ECONNREFUSED$/)) return new ConnectionError("refused", "Nothing is accepting connections on this host and port. Check the port and that the database is running.");
   if (is(/^(ENOTFOUND|EAI_AGAIN)$/)) return new ConnectionError("host_not_found", "The host name could not be found.");
-  if (is(TLS_CODES) || said(/certificate/i)) return new ConnectionError("ssl_error", sslMode === "verify-full" ? "The server's certificate couldn't be verified. Add its CA certificate, or set SSL to Require to skip verification." : "The server and Quarry couldn't agree on an encrypted connection. Set SSL to Off if the server doesn't use it.");
+  if (is(TLS_CODES) || said(/certificate/i)) return new ConnectionError("ssl_error", sslMode === "verify-full" ? "The server's certificate couldn't be verified. Add its CA certificate, or set SSL to Require to skip verification." : "The server didn't agree to an encrypted connection. Set SSL to Off if the server doesn't use it.");
   if (is(/^(ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)$/) || all.some((e) => /Timeout/.test(e.name ?? ""))) return new ConnectionError("timeout", "The server didn't answer in time. A firewall or IP access list is the usual cause.");
-  if (all.some((e) => /Compatibility/.test(e.name ?? ""))) return new ConnectionError("failed", "This server is too old. Quarry works with MongoDB 5.0 or later.");
+  if (all.some((e) => /Compatibility/.test(e.name ?? ""))) return new ConnectionError("failed", "This server is too old. MongoDB 5.0 or later is needed.");
   if (is(/^(ECONNRESET|EPIPE)$/) || all.some((e) => /Network/.test(e.name ?? ""))) {
     return sslMode === "disable" ? new ConnectionError("ssl_error", "The server hung up at once. It probably only accepts encrypted connections, so set SSL to Require. Otherwise, check that this is a MongoDB server.")
-      : sslMode === "require" || sslMode === "verify-full" ? new ConnectionError("ssl_error", "The server hung up when Quarry asked for encryption. Set SSL to Off or Prefer, or check that this is a MongoDB server.")
+      : sslMode === "require" || sslMode === "verify-full" ? new ConnectionError("ssl_error", "The server hung up when asked for encryption. Set SSL to Off or Prefer, or check that this is a MongoDB server.")
       : new ConnectionError("lost", "The connection dropped. Check that this is a MongoDB server, then reconnect.");
   }
   if (all.some((e) => codeOf(e) === 10107)) return new ConnectionError("lost", "This server can't take changes, because another one is the primary of its replica set. Connect to that one, or list every server of the set as the host. If the primary has only just changed, try again.");

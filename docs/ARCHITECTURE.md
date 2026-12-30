@@ -1,12 +1,12 @@
 # Architecture
 
-Quarry is one Next.js app. The browser talks to Quarry's API, and the API talks to databases. Credentials never travel back to the browser. Databases on the user's own computer take [another way](#local-databases) that leaves the server out.
+UseQuery is one Next.js app. The browser talks to UseQuery's API, and the API talks to databases. Credentials never travel back to the browser. Databases on the user's own computer take [another way](#local-databases) that leaves the server out.
 
 ```mermaid
 flowchart LR
   B[Browser] -->|JSON, session cookie| R[API routes]
   R --> S[Services]
-  S --> O[(Quarry's SQLite:<br/>accounts, encrypted connections,<br/>history, audit log)]
+  S --> O[(UseQuery's SQLite:<br/>accounts, encrypted connections,<br/>history, audit log)]
   S --> A[Adapter]
   A -->|address checked first| D[(Your database)]
   A --> W[Sample database<br/>in a worker thread]
@@ -27,7 +27,11 @@ flowchart LR
 | `helper` | What the helper's npm package contains, besides the program itself |
 | `src/stores` | Interface preferences kept in the browser. No credentials or rows |
 | `sample` | The sample database's schema and data for each engine, and the worker that runs the built-in one |
-| `drizzle` | Migrations for Quarry's own database, applied when the server first uses it |
+| `drizzle` | Migrations for UseQuery's own database, applied when the server first uses it |
+
+## The name
+
+The product is called UseQuery, and `src/shared/brand.ts` is where the interface gets that name from. It was called Quarry first, and some internal names still say so on purpose: the file `quarry.db`, the session cookie, what the browser keeps under `quarry-*`, and the logins of the test databases. Changing those would sign people out or lose what they saved. Settings are read as `USEQUERY_...` first and then under their old `QUARRY_...` names.
 
 ## How a request runs
 
@@ -39,7 +43,7 @@ flowchart LR
 
 ## The snapshot
 
-Quarry reads a database's structure once into a `DatabaseSnapshot` (`src/shared/metadata.ts`): tables, columns, keys, indexes and view dependencies. The sidebar, search, diagram, designer and completion all work from this one object, so they always agree. It's cached on the server until someone refreshes it or runs a statement that changes the structure through Quarry.
+UseQuery reads a database's structure once into a `DatabaseSnapshot` (`src/shared/metadata.ts`): tables, columns, keys, indexes and view dependencies. The sidebar, search, diagram, designer and completion all work from this one object, so they always agree. It's cached on the server until someone refreshes it or runs a statement that changes the structure through UseQuery.
 
 ## Local databases
 
@@ -48,8 +52,8 @@ A connection whose id starts with `local-` is known only to the browser that mad
 ```mermaid
 flowchart LR
   B[Browser page] -->|connection id starts with local-| L[localRequest]
-  B -->|every other request| Q[Quarry's API]
-  L -->|helper| H[quarry-connect<br/>on 127.0.0.1] --> D[(Live database)]
+  B -->|every other request| Q[UseQuery's API]
+  L -->|helper| H[usequery-connect<br/>on 127.0.0.1] --> D[(Live database)]
   L -->|copy| W[Web worker<br/>with PGlite] --> F[(Dropped backup)]
   L -->|structure| I[(IndexedDB)]
 ```
@@ -57,7 +61,7 @@ flowchart LR
 - **One switch.** Every page asks `api()` in `src/lib/api.ts`. It hands paths about local connections to `src/lib/local/router.ts`, which gives the same answers as the API. Pages only look at `ConnectionDto.local` where there is something different to say.
 - **One implementation.** `LocalDatabase` (`src/local/database.ts`) runs the same adapters, request schemas and statement checks as the server. The helper and the worker both use it.
 - **What is kept where.** Connections are in `localStorage`, without passwords. Copies, pasted structures, history and saved queries are in IndexedDB. Each belongs to one account.
-- **The helper** (`src/local/helper`) holds passwords in memory. It's bundled into a single file, and Quarry serves it as a package that `npx` can run from its address. Raise `HELPER_PROTOCOL` in `src/shared/local.ts` when an older helper would no longer understand the page.
+- **The helper** (`src/local/helper`) holds passwords in memory. It's bundled into a single file, and UseQuery serves it as a package that `npx` can run from its address. It isn't on npm. Raise `HELPER_PROTOCOL` in `src/shared/local.ts` when an older helper would no longer understand the page.
 - **A copy** can do one thing at a time, and a query inside it can't be interrupted. To cancel one, the page ends the worker, and the next request opens the stored copy in a new one.
 - **A pasted structure** comes from the same catalog queries as a snapshot (`src/shared/postgres-catalog.ts`), joined into one statement.
 
@@ -89,19 +93,19 @@ One adapter serves both, and they share the `mysql` dialect. `flavor.ts` holds h
 - **Telling them apart:** the first query of a pool asks for the version. When the server is the other one, the report has the state `wrong_engine` and names the real one, so the form can offer to switch.
 - **Time limit:** MariaDB counts in seconds (`max_statement_time`) and applies it to every statement.
 - **Foreign key rules:** MariaDB hides `ON DELETE` and `ON UPDATE` from users who may only `SELECT`. For them the rules are read from `SHOW CREATE TABLE`, one table at a time, for at most 15 seconds. After that the remaining keys show `RESTRICT`, the default.
-- **JSON:** it's `LONGTEXT` with a `json_valid` check named after the column. Quarry shows the type as `json` and leaves out that check.
+- **JSON:** it's `LONGTEXT` with a `json_valid` check named after the column. UseQuery shows the type as `json` and leaves out that check.
 - **Views:** the tables they read come from the text in `information_schema.views`, because there is no list of them.
 - **Not shown:** sequences, and older versions of rows in system-versioned tables. Both can be queried in the SQL Playground.
-- **SQL modes:** `ORACLE` and its relatives change how quotes work, so a session switches them off. Statements that need them won't run in Quarry.
+- **SQL modes:** `ORACLE` and its relatives change how quotes work, so a session switches them off. Statements that need them won't run here.
 - **Signing in:** passwords work. The `ed25519`, `parsec`, PAM and socket methods don't.
 - **Versions:** 10.5 is the oldest that works. The tests have run against 10.5.4, 10.11, 11.8 and 12.3. To try another server, set `MARIADB_TEST_PORT`.
 
 ### How SQLite differs
 
-There is no server. The database is a file on the machine Quarry runs on, so opening one is about paths instead of addresses.
+There is no server. The database is a file on the machine UseQuery runs on, so opening one is about paths instead of addresses.
 
-- **Which files open:** only those inside `QUARRY_SQLITE_DIR`. `files.ts` follows every link first and checks where it ends, so neither `..` nor a link leads out. Quarry's own database is refused wherever the folder is. The check runs again for each session.
-- **A process of its own:** SQLite runs inside the program that uses it, and the driver can't interrupt a query. So `child.mjs` runs in a helper process, and a query that has to stop is ended by ending that process. It also means a damaged file can't take Quarry down. Helpers don't receive the encryption key. At most 12 run at a time, and idle ones end after a minute.
+- **Which files open:** only those inside `USEQUERY_SQLITE_DIR`. `files.ts` follows every link first and checks where it ends, so neither `..` nor a link leads out. UseQuery's own database is refused wherever the folder is. The check runs again for each session.
+- **A process of its own:** SQLite runs inside the program that uses it, and the driver can't interrupt a query. So `child.mjs` runs in a helper process, and a query that has to stop is ended by ending that process. It also means a damaged file can't take the app down. Helpers don't receive the encryption key. At most 12 run at a time, and idle ones end after a minute.
 - **Reading only:** the file is opened read-only. That protects the file but not its surroundings, because `ATTACH` could open another file and `VACUUM INTO` could write one. The helper asks SQLite what a statement does and refuses those two, in write mode as well.
 - **Writing:** each statement runs and is saved on its own. After a change that was cut off, the file is opened once more so SQLite can undo what was half done.
 - **Types:** a declared type is only a hint. `introspect.ts` looks at 50 rows per table to find dates, JSON, and dates kept as seconds or milliseconds (`ColumnMeta.epoch`). `CHECK (status IN (...))` is read as a list of choices.
@@ -112,13 +116,13 @@ There is no server. The database is a file on the machine Quarry runs on, so ope
 
 ### How MongoDB differs
 
-There is no SQL, no fixed structure and no foreign key. The snapshot has the same shape as for the other engines, but Quarry has to work out more of it.
+There is no SQL, no fixed structure and no foreign key. The snapshot has the same shape as for the other engines, but UseQuery has to work out more of it.
 
-- **Queries:** the editor takes the MongoDB shell's way of writing. `src/shared/mongo/parse.ts` reads one statement into data and never evaluates it, so a query can't run code in Quarry. `classify.ts` lists the methods and commands that are known, and everything else is refused by name.
+- **Queries:** the editor takes the MongoDB shell's way of writing. `src/shared/mongo/parse.ts` reads one statement into data and never evaluates it, so nothing in it can run code on the server. `classify.ts` lists the methods and commands that are known, and everything else is refused by name.
 - **Reading only:** MongoDB has no read-only session, so this rests on that list. `$out` and `$merge` count as writes wherever they are in a pipeline. The server reads each statement again and doesn't rely on what the browser made of it.
 - **Fields:** `introspect.ts` reads up to 500 random documents and the 20 newest of each collection (fewer random ones when documents are large), and the `$jsonSchema` rules. A field inside an object is a column with `nested: true` and a name such as `ship_to.city`. Reading stops at 5 levels and 600 fields, and after 30 seconds the remaining collections are listed with what their rules say.
 - **Relationships:** ids from the sample are looked up in the collections they could belong to, and only what is found becomes a relationship. An id made by MongoDB is unique everywhere, so one hit is enough. For numbers and text, the field's name has to fit as well. `RelationMeta.found` says how many were checked and matched.
-- **Several servers:** a replica set can be typed as a list, or found through DNS (`mongodb+srv`). Quarry checks and dials those addresses only, asks each which one is the primary, and never follows an address that a server suggests.
+- **Several servers:** a replica set can be typed as a list, or found through DNS (`mongodb+srv`). UseQuery checks and dials those addresses only, asks each which one is the primary, and never follows an address that a server suggests.
 - **Signing in:** passwords work (SCRAM). Certificates, LDAP, AWS, OIDC and Kerberos don't. When no sign-in database is given, `admin` is tried first and then the opened database.
 - **Stopping a query:** the executor keeps a timer. When it runs out, or someone cancels, it ends the statement's session with `killSessions`. The server gets the same limit as `maxTimeMS`, in case that message doesn't arrive.
 - **Writing:** a statement changes one document after another, without a transaction around them. Changing the rules of an existing collection (`collMod`) needs the role `dbAdmin`.
@@ -127,11 +131,11 @@ There is no SQL, no fixed structure and no foreign key. The snapshot has the sam
 
 ## Security
 
-| Risk | What Quarry does |
+| Risk | What UseQuery does |
 |---|---|
 | Stolen data directory | Passwords are encrypted with AES-256-GCM. The connection's id is part of the encryption, so a value copied to another row can't be decrypted. The key lives outside the database |
 | Credentials reaching the browser | `ConnectionDto` has no password field. Saved history masks passwords found in SQL |
-| Using Quarry to probe a network | The host is resolved once, every address is checked, and Quarry dials the address it checked. Link-local and cloud metadata addresses are always refused; private ones are refused in production unless allowed |
+| Using UseQuery to probe a network | The host is resolved once, every address is checked, and UseQuery dials the address it checked. Link-local and cloud metadata addresses are always refused; private ones are refused in production unless allowed |
 | Using a SQLite connection to read other files | One folder, with links followed before the check. Messages don't say where files are, or whether one exists outside the folder. `ATTACH`, `VACUUM INTO` and `PRAGMA database_list` are refused |
 | Redirecting a stored password | Changing a connection's host or port requires the password again |
 | Unwanted writes | Read-only transactions by default, SQLite files opened read-only, and for MongoDB a list of statements that only read. Writes need the connection's setting and a confirmation, and are recorded in the audit log |
@@ -139,9 +143,9 @@ There is no SQL, no fixed structure and no foreign key. The snapshot has the sam
 | Runaway queries | Time limits on every statement, row limits on results, four connections per pool (three for a SQLite file), and real cancellation where the query runs |
 | One user's session settings affecting another | Every session ends with `ROLLBACK`, then `DISCARD ALL` in PostgreSQL or a connection reset in MySQL and MariaDB. A SQLite file is opened again for each session, and MongoDB keeps no settings in a session |
 | Another website using the helper | It listens on 127.0.0.1 only, answers a single origin, checks the `Host` header, and needs an 80-bit code that is made in the browser and never sent to the server. It reads only, and opens databases on the same computer only, unless it was started with other options |
-| Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served from Quarry, not a CDN |
+| Attacks through the page | A strict content security policy with a nonce for each request. The editor and layout worker are served by the app itself, not a CDN |
 
-Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `QUARRY_TRUST_PROXY`, everyone shares one sign-in rate limit, because Quarry can't tell visitors apart.
+Known limits: `prefer` and `require` SSL modes encrypt the connection but don't check who is at the other end; choose Verify for that. Without `USEQUERY_TRUST_PROXY`, everyone shares one sign-in rate limit, because UseQuery can't tell visitors apart.
 
 ## Staying fast on large databases
 
@@ -156,8 +160,8 @@ Known limits: `prefer` and `require` SSL modes encrypt the connection but don't 
 
 | Choice | Reason |
 |---|---|
-| `pg` rather than an ORM for connected databases | Quarry has to work with tables it has never seen and show values exactly as stored. An ORM would convert numbers and dates |
-| SQLite with Drizzle for Quarry's own data | One file and no extra service to run |
+| `pg` rather than an ORM for connected databases | UseQuery has to work with tables it has never seen and show values exactly as stored. An ORM would convert numbers and dates |
+| SQLite with Drizzle for UseQuery's own data | One file and no extra service to run |
 | PGlite for the sample database | It is real PostgreSQL, so the sample uses the same adapter and queries as a network connection instead of made-up responses |
 | ELK for diagram layout | It routes lines between specific columns and handles groups |
 | Server state in TanStack Query, preferences in Zustand, location in the URL | Each kind of state has one home, and a copied link opens the same view |
