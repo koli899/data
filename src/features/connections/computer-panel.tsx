@@ -4,8 +4,8 @@ import { CircleCheck, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { EngineChip } from "@/components/db/glyphs";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/controls";
-import { CopyButton, Skeleton } from "@/components/ui/feedback";
+import { Checkbox, Segmented } from "@/components/ui/controls";
+import { Skeleton } from "@/components/ui/feedback";
 import { helperJson, helperStatus, type HelperStatus } from "@/lib/local/helper";
 import { useLocal } from "@/lib/local/store";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ import type { ConnectionDto } from "@/shared/connection";
 import { engineInfo } from "@/shared/engines";
 import type { FoundDatabase } from "@/shared/local";
 import { ConnectionForm } from "./connection-form";
+import { CommandBox, HelperDownload, type HelperFile } from "./helper-download";
 
 type Preset = ComponentProps<typeof ConnectionForm>["preset"];
 
@@ -74,9 +75,11 @@ function Found({ chosen, onChoose }: { chosen: FoundDatabase | null; onChoose: (
 function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus | undefined; writes: boolean; onAsk: () => void }) {
   const code = useLocal((s) => (s.owner ? s.codes[s.owner] : undefined));
   const [writes, setWrites] = useState(wanted);
+  const [node, setNode] = useState<"yes" | "no">("yes");
   const safari = useSafari();
-  const pack = useQuery({ queryKey: ["helper", "package"], queryFn: async () => (await (await fetch("/vendor/local/helper.json")).json()) as { file: string }, staleTime: Infinity });
-  const command = code && pack.data ? `npx -y ${location.origin}/vendor/local/${pack.data.file} ${code} --site ${location.origin}${writes ? " --allow-writes" : ""}` : null;
+  const pack = useQuery({ queryKey: ["helper", "package"], queryFn: async () => (await (await fetch("/vendor/local/helper.json")).json()) as { file: string; downloads: HelperFile[] }, staleTime: Infinity });
+  const line = code && pack.data ? `${code} --site ${location.origin}${writes ? " --allow-writes" : ""}` : null;
+  const files = pack.data?.downloads ?? [];
   const state = status?.state;
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
@@ -86,14 +89,13 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
       </div>
       <p className="hidden rounded-lg bg-warn-soft p-3 text-sm text-ink-2 pointer-coarse:block">This doesn&apos;t work from a phone or a tablet. Open this page on the computer that has the database.</p>
       <ol className="flex flex-col gap-5 text-sm">
-        <Step n={1} title="Run this in a terminal on this computer">
-          {command ? (
-            <div className="flex items-start gap-2 rounded-lg border border-line bg-canvas p-3">
-              <code className="min-w-0 flex-1 select-all break-all font-mono text-xs leading-5">{command}</code>
-              <CopyButton value={command} label="Copy" showLabel />
-            </div>
-          ) : pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note> : <Skeleton className="h-16" />}
-          <p className="mt-2 text-xs text-ink-2">It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
+        <Step n={1} title={files.length ? "Start the helper on this computer" : "Run this in a terminal on this computer"}>
+          {files.length > 0 && <Segmented aria-label="Is Node.js installed?" value={node} onValueChange={setNode} items={[{ value: "yes", label: "I have Node.js" }, { value: "no", label: "I don't have Node.js" }]} className="mb-3" />}
+          {line && files.length > 0 && node === "no" ? <HelperDownload files={files} line={line} />
+          : line ? <CommandBox text={`npx -y ${location.origin}/vendor/local/${pack.data!.file} ${line}`} />
+          : pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note> : <Skeleton className="h-16" />}
+          {node === "yes" || !files.length ? <p className="mt-2 text-xs text-ink-2">Run it in a terminal. It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
+          : <p className="mt-2 text-xs text-ink-2">Keep that window open while you use the database.</p>}
           <label className="mt-2.5 flex w-fit items-center gap-2 text-xs text-ink-2"><Checkbox checked={writes} onCheckedChange={setWrites} label="Let it change data too" /> Let it change data too. Without this it only reads.</label>
         </Step>
         <Step n={2} title="Come back to this page">
@@ -101,8 +103,8 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
             {state === "ask" ? (
               <div className="flex flex-wrap items-center gap-3"><Button variant="primary" onClick={onAsk}>Connect to the helper</Button><span className="text-xs text-ink-2">Your browser asks if this page may reach apps on this device. Choose Allow.</span></div>
             ) : state === "blocked" ? <Note warn>Your browser doesn&apos;t let this page reach programs on this computer. Open the site settings next to the address, allow access to apps on this device or to the local network, then reload the page.</Note>
-            : state === "other" ? <Note warn>A helper is running, but for another page or with another code. Stop it with Ctrl+C, then run the command above.</Note>
-            : state === "outdated" ? <Note warn>The helper that&apos;s running is a different version. Stop it with Ctrl+C, then run the command above.</Note>
+            : state === "other" ? <Note warn>A helper is running, but for another page or with another code. Stop it with Ctrl+C, then start it again as shown above.</Note>
+            : state === "outdated" ? <Note warn>The helper that&apos;s running is a different version. Stop it with Ctrl+C, then start it again as shown above.</Note>
             : <p className="flex items-center gap-2 text-ink-2"><Loader2 className="size-4 animate-spin text-ink-3" /> Waiting for the helper to start…</p>}
           </div>
           {safari && <p className="mt-2 text-xs text-ink-2">Safari can block this. If nothing happens after you start the helper, use Chrome, Edge or Firefox.</p>}

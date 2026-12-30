@@ -2,23 +2,16 @@
 //   copy-worker.js          a PostgreSQL that runs in the browser, for dropped backups
 //   usequery-connect-*.tgz    the helper, as a package that npx can run straight from this address
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
+import { allowServerCode, buildHelper, downloads, root, version } from "./helper.mjs";
 
-const root = path.join(import.meta.dirname, "..");
 const out = path.join(root, "public", "vendor", "local");
 const pglite = path.join(root, "node_modules", "@electric-sql", "pglite", "dist");
-const { version } = JSON.parse(readFileSync(path.join(root, "helper", "package.json"), "utf8"));
 
-// These files are marked as server code so that they never end up in a page. Here that's fine.
-const allowServerCode = { name: "allow-server-code", setup: (b) => {
-  b.onResolve({ filter: /^server-only$/ }, () => ({ path: "server-only", namespace: "nothing" }));
-  b.onLoad({ filter: /.*/, namespace: "nothing" }, () => ({ contents: "" }));
-} };
 // PGlite can also run in Node, and imports parts of it that a browser doesn't have. It never calls them there.
 const withoutNode = { name: "without-node", setup: (b) => {
   b.onResolve({ filter: /^(node:)?[a-z_]+(\/[a-z]+)?$/ }, ({ path: name }) => (builtinModules.includes(name.replace(/^node:/, "")) ? { path: name, namespace: "node" } : undefined));
@@ -38,21 +31,16 @@ for (const name of names) cpSync(path.join(pglite, `${name}.tar.gz`), path.join(
 const pack = mkdtempSync(path.join(tmpdir(), "usequery-helper-"));
 try {
   cpSync(path.join(root, "helper"), pack, { recursive: true });
-  const helper = build({
-    ...shared, entryPoints: ["src/local/helper/main.ts"], outfile: path.join(pack, "usequery-connect.mjs"), platform: "node", target: "node20",
-    define: { HELPER_VERSION: JSON.stringify(version) },
-    // Optional parts of the drivers. They ask for them and carry on without.
-    external: ["pg-native", "kerberos", "@mongodb-js/zstd", "@aws-sdk/credential-providers", "gcp-metadata", "snappy", "socks", "aws4", "mongodb-client-encryption", "cardinal"],
-    banner: { js: '#!/usr/bin/env node\nimport { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
-  });
-  await Promise.all([worker, helper]);
+  const [hash] = await Promise.all([buildHelper(path.join(pack, "usequery-connect.mjs")), worker]);
   execFileSync("npm", ["pack", "--silent", "--pack-destination", out], { cwd: pack, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
   const made = path.join(out, readdirSync(out).find((name) => name.endsWith(".tgz")));
-  // npx remembers a package by its address, so a new version needs a new one.
-  const hash = createHash("sha256").update(readFileSync(path.join(pack, "usequery-connect.mjs"))).digest("hex").slice(0, 8);
   const name = `usequery-connect-${version}-${hash}.tgz`;
   renameSync(made, path.join(out, name));
-  writeFileSync(path.join(out, "helper.json"), JSON.stringify({ file: name, version }));
+  // Made by "pnpm build:downloads", which takes too long to run every time.
+  const list = path.join(downloads, "downloads.json");
+  const ready = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : null;
+  if (ready && ready.hash !== hash) console.warn('The downloads hold an older helper. Run "pnpm build:downloads" to renew them.');
+  writeFileSync(path.join(out, "helper.json"), JSON.stringify({ file: name, version, downloads: ready?.files ?? [] }));
 } finally {
   rmSync(pack, { recursive: true, force: true });
 }

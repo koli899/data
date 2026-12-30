@@ -9,7 +9,8 @@ const wanted = `monaco-editor@${version("monaco-editor")} elkjs@${version("elkjs
 const stamp = path.join(vendor, ".version");
 
 if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== wanted) {
-  rmSync(vendor, { recursive: true, force: true });
+  // Only what this script made. The other folders in there have scripts of their own.
+  rmSync(path.join(vendor, "vs"), { recursive: true, force: true });
   mkdirSync(vendor, { recursive: true });
   cpSync(path.join(root, "node_modules", "monaco-editor", "min", "vs"), path.join(vendor, "vs"), { recursive: true, dereference: true });
   cpSync(path.join(root, "node_modules", "elkjs", "lib", "elk-worker.min.js"), path.join(vendor, "elk-worker.min.js"), { dereference: true });
