@@ -10,6 +10,7 @@ import { ThemeMenu } from "@/components/theme";
 import { Wordmark } from "@/components/brand";
 import { Sheet } from "@/components/ui/dialog";
 import { useActiveConnection } from "@/lib/hooks";
+import { useLocal } from "@/lib/local/store";
 import { keys } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { ConnectionDto } from "@/shared/connection";
@@ -30,6 +31,14 @@ export function AppShell({ user, connections, children }: { user: ShellUser; con
   useStatusNotices(connection?.id, connection?.name);
 
   useEffect(() => void useUi.persist.rehydrate(), []);
+  useEffect(() => {
+    const load = async () => { await useLocal.persist.rehydrate(); useLocal.getState().begin(user.id); };
+    void load();
+    // Another tab added or removed a database.
+    const onStorage = (e: StorageEvent) => { if (e.key === useLocal.persist.getOptions().name) void load(); };
+    addEventListener("storage", onStorage);
+    return () => removeEventListener("storage", onStorage);
+  }, [user.id]);
   useEffect(() => {
     if (inWorkspace && connection) setConnection(connection.id);
   }, [inWorkspace, connection, setConnection]);

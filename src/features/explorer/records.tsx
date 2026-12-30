@@ -13,12 +13,15 @@ import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuSeparator, M
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { errorMessage } from "@/lib/api";
+import { downloadBlob, safeName } from "@/lib/download";
 import { useDebounced, useIsPhone, useUrlState } from "@/lib/hooks";
+import { exportHere } from "@/lib/local/router";
 import { browseQuery, keys, useCount } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { filterSchema, PAGE_SIZES, sortSchema, type BrowseRequest, type Filter, type Sort } from "@/shared/browse";
+import { filterSchema, PAGE_SIZES, sortSchema, type BrowseRequest, type ExportSpec, type Filter, type Sort } from "@/shared/browse";
 import { indexSnapshot } from "@/shared/derive";
 import { formatDuration, formatNumber } from "@/shared/format";
+import { isLocalId } from "@/shared/local";
 import type { DatabaseSnapshot, TableMeta } from "@/shared/metadata";
 import { toCsv, toJson } from "@/shared/serialize";
 import { capital } from "@/shared/terms";
@@ -133,13 +136,18 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
   const lastPage = total !== null && count.data?.exact ? Math.max(0, Math.ceil(total / pageSize) - 1) : null;
   const picked = Object.keys(selection).map(Number).sort((a, b) => a - b);
 
-  const exportUrl = (format: "csv" | "json") => {
+  const exportSpec = (format: "csv" | "json"): ExportSpec => {
     const visible = columns.map((c) => c.id).filter((id) => !layout.hidden.includes(id));
     const ordered = [...layout.order.filter((id) => visible.includes(id)), ...visible.filter((id) => !layout.order.includes(id))];
-    return `/api/connections/${connectionId}/export?spec=${encodeURIComponent(JSON.stringify({ schema: table.schema, table: table.name, filters, search, sort, format, columns: ordered }))}`;
+    return { schema: table.schema, table: table.name, filters, search, sort, format, columns: ordered };
   };
   const startExport = (format: "csv" | "json") => {
-    const a = Object.assign(document.createElement("a"), { href: exportUrl(format), download: "" });
+    if (isLocalId(connectionId)) {
+      const name = `${safeName(`${table.schema}.${table.name}`)}.${format}`;
+      toast.promise(exportHere(connectionId, exportSpec(format)).then((file) => downloadBlob(name, file)), { loading: `Exporting as ${format.toUpperCase()}…`, success: `${name} is in your downloads`, error: errorMessage });
+      return;
+    }
+    const a = Object.assign(document.createElement("a"), { href: `/api/connections/${connectionId}/export?spec=${encodeURIComponent(JSON.stringify(exportSpec(format)))}`, download: "" });
     a.click();
     toast.success(`Exporting ${filtered ? `matching ${words.rows}` : `the ${words.table}`} as ${format.toUpperCase()}`, { description: "The file streams to your downloads folder." });
   };

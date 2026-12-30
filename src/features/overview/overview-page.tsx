@@ -16,7 +16,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { api, errorMessage } from "@/lib/api";
 import { tableHref } from "@/lib/hooks";
 import { keys, useHealth, useRefreshSnapshot } from "@/lib/queries";
-import { CONNECTION_STATES, isFile, type ConnectionDto } from "@/shared/connection";
+import { isFile, stateLabel, type ConnectionDto } from "@/shared/connection";
 import { findIssues, indexSnapshot, linkCounts, schemaColor, type Finding } from "@/shared/derive";
 import { engineInfo } from "@/shared/engines";
 import { formatBytes, formatCompact, formatNumber, formatRelative, plural } from "@/shared/format";
@@ -71,7 +71,7 @@ function Overview({ snapshot, connection }: { snapshot: DatabaseSnapshot; connec
             <h1 className="break-words text-2xl font-semibold tracking-tight">{connection.isSample ? connection.name : snapshot.database}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
               <span>{engineInfo(snapshot.engine).label} {snapshot.version}</span>
-              <span className="flex items-center gap-1.5"><StatusDot state={status.state} />{CONNECTION_STATES[status.state].label}{status.latencyMs !== null && <span className="tnum text-ink-3">{status.latencyMs} ms</span>}</span>
+              <span className="flex items-center gap-1.5"><StatusDot state={status.state} />{stateLabel(status.state, connection)}{status.latencyMs !== null && <span className="tnum text-ink-3">{status.latencyMs} ms</span>}</span>
               {!connection.isSample && health?.encrypted != null && <span className="flex items-center gap-1.5">{health.encrypted ? <Lock className="size-3.5 text-ok" /> : <LockOpen className="size-3.5 text-warn" />}{health.encrypted ? "Encrypted" : "Not encrypted"}</span>}
               {!connection.isSample && health?.canWrite != null && <span className="flex items-center gap-1.5">{health.canWrite ? <ShieldAlert className="size-3.5 text-warn" /> : <ShieldCheck className="size-3.5 text-ok" />}{snapshot.user} {health.canWrite ? "can write" : "is read-only"}</span>}
               {snapshot.isReplica && <Badge>Replica</Badge>}

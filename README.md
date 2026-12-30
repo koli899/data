@@ -25,6 +25,28 @@ To connect your own database, choose **New connection** and paste its URL:
 
 Many hosts call MariaDB "MySQL". If the server turns out to be the other one, the form says so and offers to switch. If a MongoDB URL names no database, test the connection and pick one from the list.
 
+### Open a database on your own computer
+
+A website can't reach a database on your computer by itself. When Quarry runs on another machine, **New connection** has three ways around that. In all of them the data stays on your computer and never passes through Quarry's server.
+
+| Way | What you get | Works with |
+|---|---|---|
+| **On this computer** | The live database, through a small helper program | PostgreSQL, MySQL, MariaDB, MongoDB |
+| **Paste the structure** | Tables, columns and the diagram, without rows. You run one query and paste its result | PostgreSQL |
+| **Drop a backup** | A copy to browse and query, in a PostgreSQL that runs inside the browser | PostgreSQL backups in plain SQL, up to 200 MB: `pg_dump your-database > backup.sql` |
+
+To use the helper:
+
+1. Choose **New connection**, then **On this computer**, and copy the command. It has a private code in it.
+2. Run it in a terminal on the computer that has the database. It needs Node 20.19 or later. Keep the terminal open.
+3. Go back to the page. It lists the databases it found. Choose one, then enter the username, password and database name.
+
+The helper only reads, unless you add `--allow-writes`, and only opens databases on the same computer, unless you add `--network`. It forgets passwords when it stops, so you enter them again the next time.
+
+Chrome and Edge ask for permission to reach apps on your device. Choose **Allow**. Safari may block it, so use another browser if nothing happens.
+
+These connections are kept in the browser that made them. You won't see them in another browser, and clearing the site's data removes them, together with their history and saved queries. Signing out doesn't: on a shared computer, delete the connections first.
+
 ### Open a SQLite file
 
 A SQLite database is a file, so there is no address to type. Quarry opens files from one folder on the machine it runs on: `.data/sqlite`, or the folder you set in `QUARRY_SQLITE_DIR`.
@@ -107,6 +129,7 @@ Before you put it on a network:
 - **Decide whether it may reach private addresses.** Production blocks them by default. Setting `QUARRY_ALLOW_PRIVATE_NETWORKS=true` lets every account try to connect to hosts on the server's network.
 - **Decide which SQLite files belong there.** Every account can open every database in the SQLite folder. Quarry's own database is never offered or opened.
 - **Back up the data directory and the key.** They are only useful together.
+- **Let people use the helper.** `pnpm build` puts it in `public/vendor/local`, and the page tells people to run it from there, so there is nothing to publish. Someone who runs it trusts your copy of Quarry with their local databases, one more reason for HTTPS.
 - **Run one instance.** Rate limits, open connections and running queries are held in memory.
 
 ## Work on it
@@ -116,6 +139,7 @@ Before you put it on a network:
 | `pnpm test` | Runs the tests. The network tests are skipped unless the Docker databases are running |
 | `pnpm typecheck` | Checks types |
 | `pnpm lint` | Checks code style |
+| `node scripts/build-local.mjs` | Builds the helper and the in-browser PostgreSQL again after you change `src/local` or an adapter. `pnpm dev` and `pnpm build` do it when they start |
 | `pnpm sample:sqlite` | Makes the sample database as a SQLite file |
 | `pnpm db:generate` | Creates a migration after you change Quarry's own tables |
 

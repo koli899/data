@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ENGINES } from "./engines";
+import type { LocalKind } from "./local";
 import type { EngineId } from "./metadata";
 
 export const SSL_MODES = ["prefer", "disable", "require", "verify-full"] as const;
@@ -83,13 +84,18 @@ export type ConnectionDto = {
   color: number;
   allowWrites: boolean;
   isSample: boolean;
+  /** Kept in this browser and unknown to Quarry's server. Absent for every other connection. */
+  local?: LocalKind;
   createdAt: string;
   lastConnectedAt: string | null;
 };
 
+/** Copies and pasted structures have no address or password to change. */
+export const hasSettings = (c: Pick<ConnectionDto, "isSample" | "local">) => !c.isSample && c.local !== "copy" && c.local !== "structure";
+
 /** Where a connection leads, for people to read. */
-export const placeOf = (c: Pick<ConnectionDto, "engine" | "host" | "port" | "database" | "username">) =>
-  isFile(c.engine) ? c.database : `${c.username && `${c.username}@`}${c.host}${isSrv(c) || c.host.includes(",") ? "" : `:${c.port}`}/${c.database}`;
+export const placeOf = (c: Pick<ConnectionDto, "engine" | "host" | "port" | "database" | "username" | "local">) =>
+  c.local === "copy" || c.local === "structure" || isFile(c.engine) ? c.database : `${c.username && `${c.username}@`}${c.host}${isSrv(c) || c.host.includes(",") ? "" : `:${c.port}`}/${c.database}`;
 
 /** A SQLite file that Quarry may open. The name is its path inside the server's folder. */
 export type SqliteFile = { name: string; sizeBytes: number };
@@ -118,10 +124,17 @@ export const CONNECTION_STATES = {
   file_outside: { label: "Outside the allowed folder", tone: "warn" },
   file_unreadable: { label: "File can't be opened", tone: "danger" },
   unsupported: { label: "Engine not supported yet", tone: "warn" },
+  helper_missing: { label: "Helper isn't running", tone: "warn" },
+  helper_blocked: { label: "Blocked by this browser", tone: "warn" },
+  locked: { label: "Password needed", tone: "warn" },
   failed: { label: "Connection failed", tone: "danger" },
 } as const satisfies Record<string, { label: string; tone: "neutral" | "ok" | "danger" | "warn" }>;
 
 export type ConnectionState = keyof typeof CONNECTION_STATES;
+
+/** A copy and a pasted structure are always there, so "Connected" would say the wrong thing. */
+export const stateLabel = (state: ConnectionState, c: Pick<ConnectionDto, "local"> | undefined) =>
+  state === "connected" && c?.local === "copy" ? "Copy in this browser" : state === "connected" && c?.local === "structure" ? "Structure only" : CONNECTION_STATES[state].label;
 
 export type ConnectionReport = {
   state: ConnectionState;

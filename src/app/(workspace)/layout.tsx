@@ -7,7 +7,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
   const user = await currentUser();
   if (!user) redirect("/sign-in");
   return (
-    <AppShell user={{ name: user.name, email: user.email }} connections={listConnections(user.id)}>
+    <AppShell user={{ id: user.id, name: user.name, email: user.email }} connections={listConnections(user.id)}>
       {children}
     </AppShell>
   );

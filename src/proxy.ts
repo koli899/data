@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { HELPER_ORIGINS } from "@/shared/local";
 
 /** Sets a strict, per-request Content Security Policy. Authorization lives in the routes, not here. */
 export function proxy(request: NextRequest) {
@@ -11,7 +12,8 @@ export function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self'${dev ? " ws:" : ""}`,
+    // The helper, on the visitor's own computer. Pages reach databases there without going through this server.
+    `connect-src 'self' ${HELPER_ORIGINS.join(" ")}${dev ? " ws:" : ""}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

@@ -1,10 +1,12 @@
 "use client";
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { BrowseRequest, BrowseResult, CountResult } from "@/shared/browse";
 import type { ConnectionDto, ConnectionReport } from "@/shared/connection";
 import type { DatabaseSnapshot } from "@/shared/metadata";
 import { useUi } from "@/stores/ui";
 import { api } from "./api";
+import { useLocal } from "./local/store";
 
 export const keys = {
   connections: ["connections"] as const,
@@ -13,7 +15,13 @@ export const keys = {
   browse: (id: string) => ["browse", id] as const,
 };
 
-export const useConnections = () => useQuery({ queryKey: keys.connections, queryFn: () => api<ConnectionDto[]>("/connections"), staleTime: 60_000 });
+/** Those the server keeps, then those that only this browser knows. */
+export function useConnections(): { data: ConnectionDto[] | undefined; /** False while the ones in this browser are still being looked up. */ complete: boolean } {
+  const { data: kept } = useQuery({ queryKey: keys.connections, queryFn: () => api<ConnectionDto[]>("/connections"), staleTime: 60_000 });
+  const entries = useLocal((s) => s.entries), owner = useLocal((s) => s.owner), complete = useLocal((s) => s.ready);
+  const data = useMemo(() => kept && [...kept, ...entries.filter((e) => e.owner === owner)], [kept, entries, owner]);
+  return { data, complete };
+}
 
 export function useHealth(id: string | undefined) {
   return useQuery({

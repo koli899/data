@@ -42,13 +42,23 @@ const SSL_OPTIONS = [
 
 const CONNECTION_FIELDS = ["engine", "host", "port", "database", "username", "password", "authSource", "sslMode", "sslCa"] as const;
 
-export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; onDone: (connection: ConnectionDto) => void }) {
+type Props = {
+  editing?: ConnectionDto;
+  onDone: (connection: ConnectionDto) => void;
+  /** Set when the helper opens the database, instead of Quarry's server. */
+  helper?: { writes: boolean };
+  preset?: Partial<Pick<Values, "engine" | "host" | "port" | "database" | "username">>;
+  /** The server may not reach this address, but the helper might. */
+  onLocal?: (values: Props["preset"]) => void;
+};
+
+export function ConnectionForm({ editing, onDone, helper, preset, onLocal }: Props) {
   const client = useQueryClient();
   const form = useForm<Values, unknown, Output>({
     resolver,
     defaultValues: editing
       ? { ...editing, password: undefined, sslCa: undefined }
-      : { name: "", engine: "postgres", host: "", port: 5432, database: "", username: "", password: "", authSource: "", sslMode: "prefer", color: 1, allowWrites: false },
+      : { name: "", engine: "postgres", host: "", port: 5432, database: "", username: "", password: "", authSource: "", sslMode: "prefer", color: 1, allowWrites: false, ...preset, ...(preset?.database ? { name: preset.database.slice(0, 60) } : {}) },
   });
   const { errors } = form.formState;
   const [engine, host, port, database, sslMode, color] = useWatch({ control: form.control, name: ["engine", "host", "port", "database", "sslMode", "color"] });
@@ -59,7 +69,8 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   const [advanced, setAdvanced] = useState(Boolean(editing && (editing.sslMode === "verify-full" || editing.allowWrites || editing.authSource)));
   const autoNamed = useRef(!editing);
 
-  const payload = (v: Output) => ({ ...v, password: editing && !v.password ? undefined : (v.password ?? "") });
+  const at = helper ? "/local" : "";
+  const payload = (v: Output) => ({ ...v, allowWrites: v.allowWrites && (!helper || helper.writes), password: editing && !v.password ? undefined : (v.password ?? "") });
 
   const showServerErrors = (e: unknown) => {
     if (e instanceof ApiError) for (const [name, message] of Object.entries(e.detail.fields ?? {})) form.setError(name as keyof Values, { message });
@@ -67,12 +78,12 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   const test = useMutation({
     mutationFn: (v: Output) => {
       const { name: _name, ...rest } = payload(v);
-      return api<ConnectionReport>("/connections/test", { body: { ...rest, connectionId: editing?.id } });
+      return api<ConnectionReport>(`${at}/connections/test`, { body: { ...rest, connectionId: editing?.id } });
     },
     onError: showServerErrors,
   });
   const save = useMutation({
-    mutationFn: (v: Output) => api<ConnectionDto>(editing ? `/connections/${editing.id}` : "/connections", { method: editing ? "PATCH" : "POST", body: payload(v) }),
+    mutationFn: (v: Output) => api<ConnectionDto>(editing ? `/connections/${editing.id}` : `${at}/connections`, { method: editing ? "PATCH" : "POST", body: payload(v) }),
     onSuccess: async (saved) => {
       await client.invalidateQueries({ queryKey: keys.connections });
       client.removeQueries({ queryKey: keys.health(saved.id) });
@@ -110,6 +121,10 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
       setUrl(text);
       setUrlNote(text.trim() ? { tone: "error", text: "This doesn't look like a database URL. It should start with something like postgresql:// or mysql://" } : null);
       return;
+    }
+    if (helper && isFile(parsed.engine)) {
+      setUrl(text);
+      return setUrlNote({ tone: "error", text: "The helper can't open SQLite files yet. It works with PostgreSQL, MySQL, MariaDB and MongoDB." });
     }
     invalidate();
     const set = <K extends keyof Values>(name: K, value: Values[K]) => form.setValue(name, value as never, { shouldValidate: Boolean(value), shouldDirty: true });
@@ -174,6 +189,8 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
   useEffect(() => { if (test.data || test.isError) reveal(answer.current); }, [test.data, test.isError]);
   const path: PathState = test.isPending ? "testing" : report ? (report.state === "connected" ? "ok" : report.databases && !database ? "idle" : "failed") : test.isError ? "failed" : "idle";
   const reg = (name: keyof Values) => form.register(name, { onChange: (CONNECTION_FIELDS as readonly string[]).includes(name) ? invalidate : undefined });
+  /** Through the helper, three fields are enough: the name follows the database. */
+  const nameLike = (text: string) => { const name = text.trim().slice(0, 60); if (autoNamed.current) form.setValue("name", name, { shouldValidate: Boolean(name) }); };
   const supported = engineInfo(engine).available;
 
   return (
@@ -182,7 +199,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
         {!editing && (
           <Field label="Connection URL" error={urlNote?.tone === "error" ? urlNote.text : undefined} hint={urlNote?.text ?? "Paste it here and the rest fills itself in."}>
             {(p) => (
-              <Input {...p} value={url} autoFocus spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder={engineInfo(engine).example} className="h-10 font-mono text-xs"
+              <Input {...p} value={url} autoFocus={!preset?.port} spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder={engineInfo(engine).example} className="h-10 font-mono text-xs"
                 onChange={(e) => applyUrl(e.target.value)} onFocus={(e) => e.target.select()} />
             )}
           </Field>
@@ -190,7 +207,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
         <fieldset>
           <legend className="mb-1.5 text-xs font-medium text-ink-2">Engine</legend>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="radiogroup" aria-label="Database engine">
-            {ENGINES.map((e) => (
+            {ENGINES.filter((e) => !helper || !isFile(e.id)).map((e) => (
               <button key={e.id} type="button" role="radio" aria-checked={engine === e.id} disabled={!e.available}
                 onClick={() => chooseEngine(e.id)}
                 className={cn("flex h-9 items-center justify-between rounded-md border border-line px-2.5 text-sm transition-colors pointer-coarse:h-11", e.available ? "bg-raised hover:border-line-strong" : "text-ink-3", engine === e.id && "border-ink ring-1 ring-ink")}
@@ -214,10 +231,10 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
               <Switch id="use-dns" checked={srv} onCheckedChange={switchDns} />
             </div>
           )}
-          <Field label="Database" error={errors.database?.message} hint={mongo ? "Not sure? Leave it empty and test the connection to see which there are." : undefined}>{(p) => <Input {...p} {...reg("database")} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
+          <Field label="Database" error={errors.database?.message} hint={mongo ? "Not sure? Leave it empty and test the connection to see which there are." : undefined}>{(p) => <Input {...p} {...reg("database")} onInput={helper && !editing ? (e) => nameLike(e.currentTarget.value) : undefined} autoFocus={Boolean(preset?.port)} placeholder={engine === "postgres" ? "postgres" : "my_app"} spellCheck={false} autoCapitalize="off" />}</Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Username" aside={mongo && <span className="text-xs text-ink-3">Optional</span>} error={errors.username?.message}>{(p) => <Input {...p} {...reg("username")} spellCheck={false} autoCapitalize="off" autoComplete="off" />}</Field>
-            <Field label="Password" error={errors.password?.message}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing ? "Leave empty to keep it" : ""} />}</Field>
+            <Field label="Password" error={errors.password?.message} hint={editing && helper ? "The helper forgets it when it stops." : undefined}>{(p) => <PasswordInput {...p} {...reg("password")} autoComplete="new-password" placeholder={editing && !helper ? "Leave empty to keep it" : ""} />}</Field>
           </div>
         </>)}
         <div className={cn("grid gap-3", !file && "sm:grid-cols-2")}>
@@ -256,9 +273,9 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
                   <div className="flex items-start justify-between gap-6">
                     <div>
                       <Label htmlFor="allow-writes" className="text-sm text-ink">Allow writes</Label>
-                      <p className="text-xs text-ink-2">Off by default. When on, each {mongo ? "insert, update, delete or change to a collection" : "INSERT, UPDATE, DELETE or schema change"} still asks you to confirm.</p>
+                      <p className="text-xs text-ink-2">{helper && !helper.writes ? <>The helper was started for reading only. To use this, stop it and start it again with <code className="font-mono">--allow-writes</code> at the end of the command.</> : <>Off by default. When on, each {mongo ? "insert, update, delete or change to a collection" : "INSERT, UPDATE, DELETE or schema change"} still asks you to confirm.</>}</p>
                     </div>
-                    <Controller control={form.control} name="allowWrites" render={({ field }) => <Switch id="allow-writes" checked={Boolean(field.value)} onCheckedChange={field.onChange} />} />
+                    <Controller control={form.control} name="allowWrites" render={({ field }) => <Switch id="allow-writes" checked={Boolean(field.value) && (!helper || helper.writes)} disabled={helper && !helper.writes} onCheckedChange={field.onChange} />} />
                   </div>
                 </div>
               </motion.div>
@@ -268,7 +285,7 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
       </div>
 
       <div className="flex flex-col gap-5 lg:border-l lg:border-line lg:pl-8">
-        <div className="hidden lg:block"><ConnectionPath state={path} file={file} host={host} database={database} encrypted={report?.encrypted ?? null} /></div>
+        <div className="hidden lg:block"><ConnectionPath state={path} helper={Boolean(helper)} file={file} host={host} database={database} encrypted={report?.encrypted ?? null} /></div>
         <div ref={answer} aria-live="polite" className={cn("empty:hidden", ABOVE_BUTTONS)}>
           <AnimatePresence mode="wait" initial={false}>
             {(report || test.isError) && (
@@ -279,6 +296,9 @@ export function ConnectionForm({ editing, onDone }: { editing?: ConnectionDto; o
                     <p className="mt-1 text-xs text-ink-2">{report?.message ?? errorMessage(test.error)}</p>
                     {report?.actual && engineInfo(report.actual).available && (
                       <Button size="sm" className="mt-3" onClick={() => switchTo(report.actual!)}>Use {engineInfo(report.actual).label}</Button>
+                    )}
+                    {report?.state === "blocked" && onLocal && (
+                      <Button size="sm" className="mt-3" onClick={() => { const [e, h, p, d, u] = form.getValues(["engine", "host", "port", "database", "username"]); onLocal({ engine: e, host: h, port: p, database: d, username: u }); }}>Open it through the helper</Button>
                     )}
                     {report?.databases && <DatabaseList names={report.databases} onPick={openDatabase} />}
                     {report && !["unsupported", "wrong_engine", "blocked", "file_outside"].includes(report.state) && (
