@@ -1,6 +1,7 @@
 // Builds the two programs that open databases outside of the app's server, and puts them in public/vendor/local:
 //   copy-worker.js          a PostgreSQL that runs in the browser, for dropped backups
 //   usequery-connect-*.tgz    the helper, as a package that npx can run straight from this address
+// It also puts the programs that start the helper from other languages in public/vendor/starters.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
@@ -40,7 +41,13 @@ try {
   const list = path.join(downloads, "downloads.json");
   const ready = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : null;
   if (ready && ready.hash !== hash) console.warn('The downloads hold an older helper. Run "pnpm build:downloads" to renew them.');
-  writeFileSync(path.join(out, "helper.json"), JSON.stringify({ file: name, version, downloads: ready?.files ?? [] }));
+  const files = ready?.files ?? [];
+  writeFileSync(path.join(out, "helper.json"), JSON.stringify({ file: name, version, downloads: files }));
+  // The same list for the starters. Not every language can read JSON without extra packages.
+  const starters = path.join(root, "public", "vendor", "starters");
+  rmSync(starters, { recursive: true, force: true });
+  cpSync(path.join(root, "starters"), starters, { recursive: true });
+  writeFileSync(path.join(starters, "files.txt"), files.map((f) => `${f.system} ${f.file} ${f.bytes}\n`).join(""));
 } finally {
   rmSync(pack, { recursive: true, force: true });
 }

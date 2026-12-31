@@ -39,7 +39,7 @@ To use the helper:
 
 1. Choose **New connection**, then **On this computer**, and copy the command. It has a private code in it.
 2. Run it in a terminal on the computer that has the database. It needs Node 20.19 or later. Keep the terminal open.
-   Without Node, choose **I don't have Node.js** and download the helper as one file for Windows, Mac or Linux. The page shows how to start it. This choice is only there when the server [has those files](#host-it).
+   Without Node, choose something else that the computer has: Python, Java, C#, Go, Rust, PHP or Ruby. The page then shows a command for that. With none of these, download the helper as one file for Windows, Mac or Linux. These choices are only there when the server [has the files](#host-it).
 3. Go back to the page. It lists the databases it found. Choose one, then enter the username, password and database name.
 
 The helper only reads, unless you add `--allow-writes`, and only opens databases on the same computer, unless you add `--network`. It forgets passwords when it stops, so you enter them again the next time.
@@ -131,7 +131,7 @@ Before you put it on a network:
 - **Decide which SQLite files belong there.** Every account can open every database in the SQLite folder. The app's own database is never offered or opened.
 - **Back up the data directory and the key.** They are only useful together.
 - **Let people use the helper.** `pnpm build` puts it in `public/vendor/local`, and the page tells people to run it from there, so there is nothing to publish. Someone who runs it trusts your copy of UseQuery with their local databases, one more reason for HTTPS.
-- **Offer the helper to people without Node.** Run `pnpm build:downloads` before `pnpm build`. It makes one file for each system with Node.js inside, in `public/vendor/downloads`: about 100 MB for Windows and 45 MB for each of the other four. The first run downloads about 350 MB from nodejs.org and checks it. Skip it and the page only offers the `npx` command. Run it again after you update UseQuery. The files aren't signed, so Windows warns people when they open theirs.
+- **Offer the helper to people without Node.** Run `pnpm build:downloads` before `pnpm build`. It makes one file for each system with Node.js inside, in `public/vendor/downloads`: about 100 MB for Windows and 45 MB for each of the other four. The first run downloads about 350 MB from nodejs.org and checks it. The commands for other languages use these files too. Skip it and the page only offers the `npx` command. Run it again after you update UseQuery. The files aren't signed, so Windows warns people when they open theirs.
 - **Run one instance.** Rate limits, open connections and running queries are held in memory.
 
 ## Work on it
@@ -139,6 +139,7 @@ Before you put it on a network:
 | Command | What it does |
 |---|---|
 | `pnpm test` | Runs the tests. The network tests are skipped unless the Docker databases are running |
+| `TEST_STARTERS=docker pnpm test tests/starters.test.ts` | Tests the commands for all seven languages, each in a container. Without the setting, only the languages you have installed are tested |
 | `pnpm typecheck` | Checks types |
 | `pnpm lint` | Checks code style |
 | `node scripts/build-local.mjs` | Builds the helper and the in-browser PostgreSQL again after you change `src/local` or an adapter. `pnpm dev` and `pnpm build` do it when they start |

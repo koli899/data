@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CopyButton } from "@/components/ui/feedback";
+import { CopyButton, Skeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/select";
 import { formatBytes } from "@/shared/format";
+import { STARTERS, starterCommand, type StarterId } from "./starters";
 
 /** One file for each system, with Node.js inside. Made by "pnpm build:downloads". */
 export type HelperFile = { system: string; file: string; bytes: number };
@@ -23,6 +24,8 @@ async function guessSystem(): Promise<string> {
   return chip === "arm" || /aarch64|arm64/i.test(userAgent) ? "linux-arm64" : "linux-x64";
 }
 
+const useSystem = () => useQuery({ queryKey: ["system"], queryFn: guessSystem, staleTime: Infinity }).data;
+
 /** What to copy, in a box that breaks long lines. */
 export function CommandBox({ text }: { text: string }) {
   return (
@@ -33,9 +36,27 @@ export function CommandBox({ text }: { text: string }) {
   );
 }
 
-/** For people without Node.js. `line` is what the helper needs to know: the code and the address of this page. */
+/** For people without Node.js who have another language. */
+export function StarterCommand({ id, line }: { id: StarterId; line: string }) {
+  const system = useSystem();
+  const [wsl, setWsl] = useState(false);
+  if (!system) return <Skeleton className="h-16" />;
+  const windows = system.startsWith("windows"), shell = windows && !wsl ? "powershell" : system.startsWith("mac") ? "mac" : "linux";
+  const command = starterCommand(id, shell, location.origin, line);
+  // Macs and Windows come with it.
+  const curl = shell === "linux" && command.startsWith("curl") ? " and curl" : "";
+  return (
+    <>
+      <CommandBox text={command} />
+      <p className="mt-2 text-xs text-ink-2">Run it in {shell === "powershell" ? "PowerShell" : "a terminal"}. It needs {STARTERS.find((s) => s.id === id)!.needs}{curl}. Keep that window open while you use the database.</p>
+      {windows && <button type="button" onClick={() => setWsl(!wsl)} className="mt-1 text-xs text-ink-2 underline underline-offset-2 hover:text-ink">{wsl ? "Show it for PowerShell" : "Show it for WSL"}</button>}
+    </>
+  );
+}
+
+/** For people who have none of those. `line` is what the helper needs to know: the code and the address of this page. */
 export function HelperDownload({ files, line }: { files: HelperFile[]; line: string }) {
-  const { data: guess } = useQuery({ queryKey: ["system"], queryFn: guessSystem, staleTime: Infinity });
+  const guess = useSystem();
   const [picked, setPicked] = useState<string>();
   const chosen = files.find((f) => f.system === (picked ?? guess)) ?? files[0];
   const windows = chosen.system.startsWith("windows");

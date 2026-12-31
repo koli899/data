@@ -13,7 +13,8 @@ import type { ConnectionDto } from "@/shared/connection";
 import { engineInfo } from "@/shared/engines";
 import type { FoundDatabase } from "@/shared/local";
 import { ConnectionForm } from "./connection-form";
-import { CommandBox, HelperDownload, type HelperFile } from "./helper-download";
+import { CommandBox, HelperDownload, StarterCommand, type HelperFile } from "./helper-download";
+import { STARTERS, type StarterId } from "./starters";
 
 type Preset = ComponentProps<typeof ConnectionForm>["preset"];
 
@@ -75,11 +76,13 @@ function Found({ chosen, onChoose }: { chosen: FoundDatabase | null; onChoose: (
 function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus | undefined; writes: boolean; onAsk: () => void }) {
   const code = useLocal((s) => (s.owner ? s.codes[s.owner] : undefined));
   const [writes, setWrites] = useState(wanted);
-  const [node, setNode] = useState<"yes" | "no">("yes");
+  const [picked, setPicked] = useState<"node" | "none" | StarterId>("node");
   const safari = useSafari();
   const pack = useQuery({ queryKey: ["helper", "package"], queryFn: async () => (await (await fetch("/vendor/local/helper.json")).json()) as { file: string; downloads: HelperFile[] }, staleTime: Infinity });
   const line = code && pack.data ? `${code} --site ${location.origin}${writes ? " --allow-writes" : ""}` : null;
   const files = pack.data?.downloads ?? [];
+  // Everything else runs one of the downloads.
+  const have = files.length ? picked : "node";
   const state = status?.state;
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
@@ -90,12 +93,19 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
       <p className="hidden rounded-lg bg-warn-soft p-3 text-sm text-ink-2 pointer-coarse:block">This doesn&apos;t work from a phone or a tablet. Open this page on the computer that has the database.</p>
       <ol className="flex flex-col gap-5 text-sm">
         <Step n={1} title={files.length ? "Start the helper on this computer" : "Run this in a terminal on this computer"}>
-          {files.length > 0 && <Segmented aria-label="Is Node.js installed?" value={node} onValueChange={setNode} items={[{ value: "yes", label: "I have Node.js" }, { value: "no", label: "I don't have Node.js" }]} className="mb-3" />}
-          {line && files.length > 0 && node === "no" ? <HelperDownload files={files} line={line} />
-          : line ? <CommandBox text={`npx -y ${location.origin}/vendor/local/${pack.data!.file} ${line}`} />
-          : pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note> : <Skeleton className="h-16" />}
-          {node === "yes" || !files.length ? <p className="mt-2 text-xs text-ink-2">Run it in a terminal. It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
-          : <p className="mt-2 text-xs text-ink-2">Keep that window open while you use the database.</p>}
+          {files.length > 0 && (
+            <div className="mb-3">
+              <p className="mb-1.5 text-xs text-ink-2">Choose one that this computer has. It doesn&apos;t have to be what your project uses.</p>
+              <Segmented aria-label="What this computer has" value={have} onValueChange={setPicked} items={[{ value: "node", label: "Node.js" }, ...STARTERS.map((s) => ({ value: s.id, label: s.label })), { value: "none", label: "None of these" }]} className="flex-wrap" />
+            </div>
+          )}
+          {pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note>
+          : !line ? <Skeleton className="h-16" />
+          : have === "none" ? <HelperDownload files={files} line={line} />
+          : have === "node" ? <CommandBox text={`npx -y ${location.origin}/vendor/local/${pack.data!.file} ${line}`} />
+          : <StarterCommand key={have} id={have} line={line} />}
+          {have === "node" ? <p className="mt-2 text-xs text-ink-2">Run it in a terminal. It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
+          : have === "none" && <p className="mt-2 text-xs text-ink-2">Keep that window open while you use the database.</p>}
           <label className="mt-2.5 flex w-fit items-center gap-2 text-xs text-ink-2"><Checkbox checked={writes} onCheckedChange={setWrites} label="Let it change data too" /> Let it change data too. Without this it only reads.</label>
         </Step>
         <Step n={2} title="Come back to this page">

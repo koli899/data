@@ -23,6 +23,7 @@ flowchart LR
 | `src/shared` | Types, validation and pure functions used on both sides |
 | `src/server` | Everything that must stay on the server. Files import `server-only`, so using one in the browser breaks the build |
 | `src/local` | Programs that open databases outside the server: the helper, and the worker that holds a dropped backup. They're built by `scripts/build-local.mjs` and `scripts/build-downloads.mjs`, not by Next.js |
+| `starters` | Small programs that start the helper from Python, Java, C#, Go, Rust, PHP and Ruby. `scripts/build-local.mjs` copies them to where the page's commands find them |
 | `src/lib/local` | The browser's side of those: where requests go, and what is kept in the browser |
 | `helper` | What the helper's npm package contains, besides the program itself |
 | `src/stores` | Interface preferences kept in the browser. No credentials or rows |
@@ -67,6 +68,7 @@ flowchart LR
   - Mac and Linux get a shell script with a packed folder behind it, which unpacks into the user's cache folder the first time. The Node.js inside is exactly the one from nodejs.org. An Apple chip refuses a program that was changed after it was signed, and a single file would be a changed one.
   - The scripts carry Node.js 24, because 26 needs `libatomic`, which small Linux systems don't have. The `.exe` carries 26, because `--build-sea` is new there.
   - Every file from nodejs.org is compared with a checksum in the script. To move to a newer Node.js, change the version and the checksums together.
+- **The starters** (`starters`) are for people who have another language but not Node.js. Each one is a single file without packages that gets the right download from the website, keeps it in the user's cache folder and runs it. They know nothing about databases, so the adapters and the checks that keep a database read-only exist once. `src/features/connections/starters.ts` has the command for each language, and `tests/starters.test.ts` runs those commands and holds them all to the same behaviour. To add a language, add a file, a command and an image for the test.
 - **A copy** can do one thing at a time, and a query inside it can't be interrupted. To cancel one, the page ends the worker, and the next request opens the stored copy in a new one.
 - **A pasted structure** comes from the same catalog queries as a snapshot (`src/shared/postgres-catalog.ts`), joined into one statement.
 
