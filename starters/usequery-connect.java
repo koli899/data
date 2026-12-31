@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit;
 
 class UseQueryConnect {
     static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
-    static final HttpClient CLIENT = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+    // By itself it asks for HTTP/2, and some servers hang up on that when the address starts with http://.
+    static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).followRedirects(HttpClient.Redirect.NORMAL).build();
     static Path part;
 
     static void stop(String message) throws IOException {

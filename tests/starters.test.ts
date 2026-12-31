@@ -36,6 +36,8 @@ describe.skipIf(!supported)("starting the helper from another language", () => {
       else if (request.url === `/vendor/downloads/${FILE}`) response.end(HELPER);
       else response.writeHead(404).end();
     }).listen(0, "127.0.0.1");
+    // Next.js hangs up on anyone who asks for a newer kind of HTTP. Java does that by itself.
+    server.on("upgrade", (_request, socket) => socket.destroy());
     await new Promise((done) => server.once("listening", done));
     site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
