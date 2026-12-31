@@ -83,6 +83,7 @@ export default async function LandingPage() {
           <Link href="/" className="rounded-md"><Wordmark /></Link>
           <nav aria-label="On this page" className="ml-8 mr-auto flex items-center gap-1 max-lg:invisible">
             {NAV.map(([label, href]) => <a key={href} href={href} className="rounded-md px-3 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink max-lg:hidden">{label}</a>)}
+            <Link href="/docs" className="rounded-md px-3 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink max-lg:hidden">Docs</Link>
           </nav>
           <ThemeMenu />
           {!user && env.allowSignups && <Button asChild variant="ghost"><Link href="/sign-in">Sign in</Link></Button>}
@@ -96,9 +97,9 @@ export default async function LandingPage() {
             <div>
               <h1 className="rise max-w-[13ch] text-balance text-[clamp(2.65rem,5.6vw,5rem)] font-semibold leading-[0.98] tracking-[-0.045em]">{BRAND.tagline}</h1>
               <p className="rise mt-6 max-w-[44ch] text-pretty text-lg text-ink-2 [animation-delay:80ms] md:text-xl md:leading-relaxed">Connect a PostgreSQL, MySQL, MariaDB, SQLite or MongoDB database and {BRAND.name} draws it for you: schemas, tables, keys and the relationships between them, with the records one click below.</p>
-              <div className="rise mt-8 flex flex-wrap items-center gap-3 [animation-delay:160ms]">
+              <div className="rise mt-8 grid gap-3 [animation-delay:160ms] sm:w-fit sm:grid-cols-2">
                 <Button asChild variant="primary" size="lg"><Link href={start.href}>{start.label} <ArrowRight /></Link></Button>
-                <Button asChild size="lg"><a href="#explorer">See what it does</a></Button>
+                <Button asChild size="lg"><Link href="/docs" prefetch>See what it does</Link></Button>
               </div>
               <ul className="rise mt-7 flex flex-wrap gap-x-6 gap-y-2 text-base text-ink-2 [animation-delay:240ms]">
                 {PROMISES.map((p) => <li key={p} className="flex items-center gap-2.5"><Check className="size-4 shrink-0 text-verdigris" aria-hidden />{p}</li>)}
@@ -197,6 +198,7 @@ export default async function LandingPage() {
             <ul aria-label="Databases" className="mt-7 flex flex-wrap gap-2">
               {ENGINES.map((e) => <li key={e.id} className={`flex h-8 items-center gap-2 rounded-md border px-3 text-sm font-medium ${e.available ? "border-verdigris-line bg-verdigris-soft text-ink" : "border-line text-ink-2"}`}>{e.available && <Check className="size-3.5 text-verdigris" aria-hidden />}{e.label}<span className="text-xs font-normal text-ink-2">{e.available ? "Works today" : "Planned"}</span></li>)}
             </ul>
+            <Link href="/docs/databases" className="group mt-5 inline-flex items-center gap-1.5 rounded-sm text-base font-medium hover:text-verdigris">How to connect each one <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-1" aria-hidden /></Link>
           </div>
           <div className="border-b border-line-strong">
             {QUESTIONS.map(([q, a], i) => (
@@ -229,6 +231,7 @@ export default async function LandingPage() {
           </div>
           <nav aria-label="Footer" className="flex flex-wrap gap-x-7 gap-y-3 text-sm text-ink-2">
             {NAV.map(([label, href]) => <a key={href} href={href} className="hover:text-ink">{label}</a>)}
+            <Link href="/docs" className="hover:text-ink">Docs</Link>
             <Link href={user ? "/connections" : "/sign-in"} className="font-medium text-ink hover:underline">{user ? "Open the app" : "Sign in"}</Link>
           </nav>
         </footer>

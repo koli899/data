@@ -18,7 +18,7 @@ export function UrlParts() {
       <div className="docs-figure-bar"><span className="max-sm:hidden">Parts of a URL</span><Segmented aria-label="Kind of database" value={kind} onValueChange={setKind} items={URLS.map((u) => ({ value: u.id, label: u.label }))} className="max-sm:w-full" /></div>
       <ToggleGroup.Root type="single" value={part.name} onValueChange={(v) => v && setChosen(v)} aria-label={`Parts of a ${label} URL`} className="flex min-h-28 flex-wrap content-center gap-y-1 px-4 py-6 sm:px-5">
         {parts.map((p) => (
-          <ToggleGroup.Item key={p.name} value={p.name} aria-label={`${p.name}: ${p.text}`} className={cn("relative rounded-sm px-[3px] py-1 font-mono text-sm transition-colors duration-150 sm:text-lg", p === part ? "text-canvas" : "text-ink underline decoration-line-strong decoration-dotted underline-offset-[6px] hover:text-verdigris")}>
+          <ToggleGroup.Item key={p.name} value={p.name} aria-label={`${p.name}: ${p.text}`} className={cn("relative rounded-sm px-0.5 py-1 font-mono text-sm transition-colors duration-150 sm:text-lg", p === part ? "text-canvas" : "text-ink underline decoration-line-strong decoration-dotted underline-offset-[6px] hover:text-verdigris")}>
             {p === part && <motion.span layoutId={`${id}-part`} transition={{ type: "spring", stiffness: 480, damping: 38 }} className="absolute inset-0 rounded-sm bg-verdigris" />}
             <span className="relative">{p.text}</span>
           </ToggleGroup.Item>

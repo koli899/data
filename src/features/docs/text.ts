@@ -16,11 +16,14 @@ function read(node: unknown): string {
   if (!node || typeof node !== "object") return "";
   if (isValidElement<Record<string, unknown>>(node)) {
     const { children, ...props } = node.props;
-    const inside = Object.entries(props).filter(([name, value]) => !NOT_WORDS.has(name) && (name === "title" || typeof value === "object")).map(([, value]) => ` ${read(value)} `).join("") + read(children);
+    const inside = Object.entries(props).filter(([name, value]) => !NOT_WORDS.has(name) && (name === "title" || typeof value === "object")).map(([name, value]) => ` ${name === "title" ? ended(read(value)) : read(value)} `).join("") + read(children);
     return INLINE.has(node.type) ? inside : ` ${inside} `;
   }
   return Object.entries(node).filter(([name]) => !NOT_WORDS.has(name)).map(([, value]) => ` ${read(value)} `).join("");
 }
+
+/** A title has no full stop of its own, and would run into the sentence after it. */
+const ended = (title: string) => (/[.:?!]\s*$/.test(title) || !title.trim() ? title : `${title}.`);
 
 export type Reference = { to: string; at?: string };
 /** Every link to another page, so a test can follow them. */

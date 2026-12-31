@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { CornerDownLeft, FileText, Hash, Search } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Dialog as D } from "radix-ui";
 import { createContext, useCallback, useContext, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useReturnFocus } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { docHref, GROUPS, type Slug } from "./pages";
 import { marked, searchDocs, type Hit } from "./search";
 import type { Entry } from "./text";
+import { goTo } from "./toc";
 
 const Opener = createContext<() => void>(() => {});
 
@@ -71,24 +72,30 @@ const PAGES_ONLY: Entry[] = GROUPS.flatMap((g) => g.pages.map((p) => ({ slug: p.
 
 function Body({ close }: { close: () => void }) {
   const router = useRouter();
+  const on = useParams<{ slug?: string }>().slug;
   const { data, isError } = useQuery({ queryKey: ["docs-search"], queryFn: loadEntries, staleTime: Infinity });
   const [value, setValue] = useState("");
   const [active, setActive] = useState("");
   const query = useDeferredValue(value.trim());
   // Titles can be searched while the texts are on their way.
   const entries = data ?? PAGES_ONLY;
-  const hits: Hit[] = useMemo(() => (query ? searchDocs(entries, query) : PAGES_ONLY.map((e) => ({ ...e, snippet: e.text }))), [entries, query]);
+  const hits: Hit[] = useMemo(() => (query ? searchDocs(entries, query, on) : PAGES_ONLY.map((e) => ({ ...e, snippet: e.text }))), [entries, query, on]);
   const groups = [...Map.groupBy(hits, (h) => (query ? h.page : h.group))];
   const idOf = (h: Hit) => `${h.slug}#${h.id}`;
   const selected = hits.some((h) => idOf(h) === active) ? active : hits[0] ? idOf(hits[0]) : "";
-  const choose = (h: Hit) => { close(); router.push(docHref(h.slug as Slug, h.id)); };
+  const choose = (h: Hit) => {
+    close();
+    // On the same page there is nothing to load. The dialog has to be gone first, because it holds the page still.
+    if (h.slug === on && h.id) requestAnimationFrame(() => goTo(h.id));
+    else router.push(docHref(h.slug as Slug, h.id));
+  };
   return (
     <Command shouldFilter={false} loop label="Search the documentation" value={selected} onValueChange={setActive}
       onKeyDown={(e) => {
         // The list can lag behind fast typing. Enter acts on what was typed.
         if (e.key !== "Enter" || e.nativeEvent.isComposing || value.trim() === query) return;
         e.preventDefault();
-        const first = searchDocs(entries, value)[0];
+        const first = searchDocs(entries, value, on)[0];
         if (first) choose(first);
       }}>
       <div className="flex items-center gap-2.5 border-b border-line px-4">

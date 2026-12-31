@@ -300,6 +300,9 @@
   .docs-table tbody tr + tr { border-top: 1px solid var(--line); }
   .docs-table tbody tr { transition: background-color 150ms; }
   .docs-table tbody th { min-width: 7rem; font-weight: 500; color: var(--ink); }
+  .docs-prose .docs-table th code { white-space: nowrap; }
+  /* Tables of two columns under each other line up. */
+  .docs-table tr > :first-child:nth-last-child(2) { width: 36%; }
 
   .docs-steps { counter-reset: step; }
   .docs-steps > li { counter-increment: step; position: relative; padding: 0 0 1.75rem 3rem; }
@@ -335,7 +338,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .docs-enter { animation: docs-enter 360ms var(--ease-out) backwards; }
   .docs-map-line { animation: docs-draw 900ms var(--ease-out) backwards; }
-  .docs-section:target > :is(h2, h3) { animation: docs-found 1.8s var(--ease-out); }
+  .docs-section[data-found] > :is(h2, h3) { animation: docs-found 1.8s var(--ease-out); }
   /* Figures settle into place as they are reached. Without support for this, they are simply there. */
   @supports (animation-timeline: view()) {
     .docs-prose > :is(figure, .docs-screen) { animation: docs-settle linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }

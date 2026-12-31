@@ -6,8 +6,8 @@ const wordsOf = (query: string) => query.toLowerCase().split(/\s+/).filter(Boole
 /** A word at its start is worth more than one in the middle of another. */
 const startsIn = (text: string, word: string) => text.startsWith(word) || new RegExp(`[^\\p{L}\\p{N}]${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u").test(text);
 
-/** Sections that hold every word, the ones with it in a heading first. */
-export function searchDocs(entries: Entry[], query: string, most = 14): Hit[] {
+/** Sections that hold every word, the ones with it in a heading first. "On" is the page someone is reading: of two equal answers, its own is meant. */
+export function searchDocs(entries: Entry[], query: string, on?: string, most = 14): Hit[] {
   const words = wordsOf(query);
   if (!words.length) return [];
   const found: { hit: Hit; score: number; at: number }[] = [];
@@ -24,6 +24,7 @@ export function searchDocs(entries: Entry[], query: string, most = 14): Hit[] {
     // The top of a page stands for all of it.
     if (!entry.id && places[1].text.includes(whole)) score += 6;
     if (words.length > 1 && places.some(({ text }) => text.includes(whole))) score += 5;
+    if (entry.slug === on) score += 4;
     found.push({ hit: { ...entry, snippet: snippet(entry.text, words) }, score, at });
   });
   return found.sort((a, b) => b.score - a.score || a.at - b.at).slice(0, most).map((f) => f.hit);

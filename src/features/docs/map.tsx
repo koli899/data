@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { docHref, GROUPS, LEADS_TO, pageAt, type Slug } from "./pages";
 
-type Line = { from: Slug; to: Slug; path: string; end: [number, number] };
+type Line = { from: Slug; to: Slug; path: string; end: [number, number]; loop: boolean };
 const LINKS = Object.entries(LEADS_TO).flatMap(([from, tos]) => tos.map((to) => ({ from: from as Slug, to })));
 
 /** Where an element sits inside the map. Unlike a bounding box, this isn't moved by the entrance animation. */
@@ -19,7 +19,8 @@ function drawLines(root: HTMLElement): Line[] {
   return LINKS.map(({ from, to }) => {
     const a = box(from), b = box(to);
     let x1: number, x2: number, c1: number, c2: number;
-    if (Math.abs(a.left - b.left) < 4) {
+    const loop = Math.abs(a.left - b.left) < 4;
+    if (loop) {
       // In the same table, the line makes a loop beside it, on the side that has room.
       const right = a.right + 40 < root.offsetWidth, out = right ? 1 : -1;
       x1 = x2 = right ? a.right : a.left;
@@ -29,7 +30,7 @@ function drawLines(root: HTMLElement): Line[] {
       x1 = forward ? a.right : a.left; x2 = forward ? b.left : b.right;
       c1 = x1 + bend; c2 = x2 - bend;
     }
-    return { from, to, path: `M${x1} ${a.middle} C${c1} ${a.middle} ${c2} ${b.middle} ${x2} ${b.middle}`, end: [x2, b.middle] };
+    return { from, to, path: `M${x1} ${a.middle} C${c1} ${a.middle} ${c2} ${b.middle} ${x2} ${b.middle}`, end: [x2, b.middle], loop };
   });
 }
 
@@ -51,7 +52,8 @@ export function DocsMap() {
     <div className="docs-map">
       <div ref={root} onPointerLeave={() => setOver(null)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(null); }} className="relative mx-auto grid max-w-7xl gap-5 px-5 py-8 sm:grid-cols-2 sm:items-start md:px-8 lg:grid-cols-4 lg:items-center lg:gap-[clamp(3rem,7vw,6.5rem)] lg:py-12 2xl:max-w-[92rem]">
         <svg aria-hidden className="absolute inset-0 size-full max-lg:hidden" fill="none">
-          {lines.map((l, i) => {
+          {/* Loops inside one table only show when asked for. All at once they hide the lines that matter. */}
+          {lines.filter((l) => !l.loop).map((l, i) => {
             const lit = over !== null && (l.from === over || l.to === over);
             return <path key={`${l.from}>${l.to}`} d={l.path} pathLength={1} className="docs-map-line" style={{ animationDelay: `${420 + i * 16}ms` }} stroke="var(--line-strong)" strokeWidth="1.25" opacity={over && !lit ? 0.35 : 1} />;
           })}
@@ -73,7 +75,7 @@ export function DocsMap() {
           </section>
         ))}
       </div>
-      <p aria-hidden className="mx-auto h-12 max-w-7xl px-5 text-center text-base text-ink-2 max-lg:hidden">{page ? <><b className="font-semibold text-ink">{page.title}.</b> {page.about}</> : "Point at a page to see what it’s about and where it leads."}</p>
+      <p aria-hidden className="h-12 px-5 text-center text-base text-ink-2 max-lg:hidden"><span className="bg-sunken px-2 py-1">{page ? <><b className="font-semibold text-ink">{page.title}.</b> {page.about}</> : "Point at a page to see what it’s about and where it leads."}</span></p>
     </div>
   );
 }
