@@ -1,3 +1,5 @@
+import type { EngineId } from "@/shared/metadata";
+
 /**
  * Every page of the documentation, in reading order. The sidebar, the map on the front page, search and the
  * links to the previous and next page all come from this list. What a page says is in "content", by the same name.
@@ -58,6 +60,9 @@ export const PAGES: readonly DocPage[] = GROUPS.flatMap((g): readonly DocPage[] 
 export const pageAt = (slug: string) => PAGES.find((p) => p.slug === slug);
 export const groupOf = (slug: Slug): Group => GROUPS.find((g) => g.pages.some((p) => p.slug === slug))!;
 export const docHref = (slug: Slug, section?: string) => `/docs/${slug}${section ? `#${section}` : ""}`;
+
+/** The page about connecting to each engine. A test checks that every working one is here. */
+export const ENGINE_PAGE: Partial<Record<EngineId, Slug>> = { postgres: "postgresql", mysql: "mysql", mariadb: "mariadb", mongodb: "mongodb", sqlite: "sqlite" };
 
 /** Where someone usually goes after a page. The map on the front page draws these as lines. */
 export const LEADS_TO: Partial<Record<Slug, Slug[]>> = {

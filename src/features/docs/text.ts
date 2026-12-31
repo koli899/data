@@ -1,4 +1,4 @@
-import { isValidElement, type ReactNode } from "react";
+import { isValidElement } from "react";
 import { Doc, type Section } from "./parts";
 
 /** Elements that sit inside a sentence. Everything else starts a new one. */
@@ -37,4 +37,3 @@ export const flat = (sections: Section[]): (Omit<Section, "more"> & { under: boo
 
 /** One heading, as search knows it. */
 export type Entry = { slug: string; page: string; group: string; id: string; title: string; text: string };
-export type { ReactNode };
