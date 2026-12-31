@@ -1,14 +1,16 @@
 "use client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { Toaster } from "sonner";
-import { useResolvedTheme } from "@/components/theme";
+import { applyTheme, useResolvedTheme } from "@/components/theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api";
 
 export function Providers({ children }: { children: ReactNode }) {
   const theme = useResolvedTheme();
+  // Normally the script in the layout has done this already. A "not found" page is drawn in the browser, where that script doesn't run.
+  useLayoutEffect(applyTheme, []);
   const [client] = useState(
     () =>
       new QueryClient({

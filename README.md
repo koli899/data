@@ -2,6 +2,8 @@
 
 UseQuery is a web app for exploring a database: browse its tables and rows, see how the tables relate, run queries, and chart the results. It works with PostgreSQL, MySQL (8.0.16 or later), MariaDB (10.5 or later), MongoDB (5.0 or later) and SQLite files.
 
+The full documentation is part of the app: start it and open `/docs`. It covers how to connect each database, what every page does, and how to run your own copy.
+
 ## Run it
 
 You need Node 22 or later and pnpm.

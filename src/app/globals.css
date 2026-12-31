@@ -269,3 +269,82 @@
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
 @keyframes band-in { from { transform: translateX(var(--from)); opacity: 0; } }
 @keyframes header-line { to { border-color: var(--line); } }
+
+/* ------------------------------------------------------------- documentation */
+@layer components {
+  .docs-section { margin-top: 3.25rem; scroll-margin-top: 5.25rem; }
+  .docs-section-under { margin-top: 2.25rem; }
+  .docs-section > :is(h2, h3) { color: var(--ink); font-weight: 600; text-wrap: balance; }
+  .docs-section > h2 { font-size: 1.625rem; line-height: 1.2; letter-spacing: -0.022em; }
+  .docs-section > h3 { font-size: 1.1875rem; line-height: 1.3; letter-spacing: -0.012em; }
+
+  .docs-prose { margin-top: 0.875rem; font-size: 1rem; line-height: 1.7; color: var(--ink-2); }
+  :is(.docs-prose, .docs-steps > li, .docs-note > div) > * + * { margin-top: 1rem; }
+  .docs-prose > * + :is(figure, .docs-table, .docs-screen, .docs-steps, .docs-specs) { margin-top: 1.5rem; }
+  .docs-prose > :is(figure, .docs-table, .docs-screen, .docs-steps, .docs-specs, .docs-note) + * { margin-top: 1.5rem; }
+  .docs-prose > :is(p, ul) { max-width: 68ch; text-wrap: pretty; }
+  .docs-prose strong { font-weight: 600; color: var(--ink); }
+  .docs-prose :not(pre) > code { border-radius: 4px; background: var(--active); padding: 0.1em 0.36em; font-size: 0.875em; color: var(--ink); overflow-wrap: anywhere; }
+  .docs-prose a:not([class]) { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--verdigris-line); text-decoration-thickness: 1.5px; text-underline-offset: 3.5px; transition: color 150ms, text-decoration-color 150ms; }
+  .docs-prose a:not([class]):hover { color: var(--verdigris); text-decoration-color: currentColor; }
+  .docs-prose > ul:not([class]) { display: grid; gap: 0.5rem; }
+  .docs-prose > ul:not([class]) > li { position: relative; padding-left: 1.5rem; }
+  .docs-prose > ul:not([class]) > li::before { content: ""; position: absolute; left: 0.2rem; top: 0.72em; width: 0.6rem; height: 0.3rem; border-radius: 1px; background: var(--ink-3); transform: skewX(-24deg); }
+
+  .docs-table { overflow-x: auto; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); font-size: 0.9375rem; line-height: 1.5; }
+  .docs-table table { width: 100%; border-collapse: collapse; }
+  .docs-table :is(th, td) { padding: 0.65rem 1rem; text-align: left; vertical-align: top; }
+  .docs-table td { min-width: 8.5rem; }
+  .docs-table thead th { white-space: nowrap; border-bottom: 1px solid var(--line-strong); background: var(--sunken); font-size: 0.8125rem; font-weight: 500; vertical-align: bottom; }
+  .docs-table thead th:nth-child(n + 4) { white-space: normal; }
+  .docs-table tbody tr + tr { border-top: 1px solid var(--line); }
+  .docs-table tbody tr { transition: background-color 150ms; }
+  .docs-table tbody th { min-width: 7rem; font-weight: 500; color: var(--ink); }
+  .docs-prose .docs-table th code { white-space: nowrap; }
+  /* Tables of two columns under each other line up. */
+  .docs-table tr > :first-child:nth-last-child(2) { width: 36%; }
+
+  .docs-steps { counter-reset: step; }
+  .docs-steps > li { counter-increment: step; position: relative; padding: 0 0 1.75rem 3rem; }
+  .docs-steps > li:last-child { padding-bottom: 0; }
+  .docs-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: flex; width: 1.875rem; height: 1.875rem; align-items: center; justify-content: center; border-radius: 50%; border: 1.5px solid var(--verdigris-line); background: var(--panel); color: var(--verdigris); font-size: 0.875rem; font-weight: 600; }
+  .docs-steps > li:not(:last-child)::after { content: ""; position: absolute; left: 0.9375rem; top: 2.25rem; bottom: 0.375rem; width: 1.5px; margin-left: -0.75px; background: var(--line-strong); }
+  .docs-step-title { padding-top: 0.1rem; font-size: 1.0625rem; font-weight: 600; color: var(--ink); }
+  .docs-steps > li > .docs-step-title + * { margin-top: 0.25rem; }
+
+  .docs-code, .docs-figure { overflow: hidden; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); }
+  .docs-code > figcaption { display: flex; min-height: 2.375rem; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); background: var(--sunken); padding: 0 0.375rem 0 1rem; font-size: 0.8125rem; font-weight: 500; }
+  .docs-code pre { overflow-x: auto; padding: 0.875rem 1rem; font-size: 0.8125rem; line-height: 1.65; color: var(--ink); }
+  .docs-figure { border-radius: 13px; }
+  .docs-figure-bar { display: flex; min-height: 3rem; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; border-bottom: 1px solid var(--line); background: var(--sunken); padding: 0.5rem 0.625rem 0.5rem 1.25rem; font-size: 0.875rem; font-weight: 500; line-height: 1.4; color: var(--ink); }
+  @media (max-width: 639px) { .docs-figure-bar { padding-left: 0.625rem; } }
+
+  .docs-note { display: flex; gap: 0.875rem; border-radius: 9px; padding: 0.95rem 1.125rem; font-size: 0.9375rem; line-height: 1.6; }
+  .docs-note > svg { width: 1.125rem; height: 1.125rem; flex: none; margin-top: 0.2rem; }
+  .docs-note > div > * + * { margin-top: 0.2rem; }
+
+  .docs-specs { border-block: 1px solid var(--line-strong); }
+  .docs-specs > div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.125rem 1.5rem; padding: 0.7rem 0; }
+  .docs-specs > div + div { border-top: 1px solid var(--line); }
+  .docs-specs dt { font-weight: 500; color: var(--ink); }
+  @media (max-width: 639px) { .docs-specs > div { grid-template-columns: minmax(0, 1fr); } }
+
+  .docs-tags { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  .docs-tags > li { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); padding: 0.1rem 0.6rem; font-size: 0.875rem; color: var(--ink); }
+
+  .docs-map { border-block: 1px solid var(--line); background: radial-gradient(var(--line-strong) 1px, transparent 1px) center / 22px 22px var(--sunken); }
+  .docs-map-line { stroke-dasharray: 1; transition: opacity 180ms; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .docs-enter { animation: docs-enter 360ms var(--ease-out) backwards; }
+  .docs-map-line { animation: docs-draw 900ms var(--ease-out) backwards; }
+  .docs-section[data-found] > :is(h2, h3) { animation: docs-found 1.8s var(--ease-out); }
+  /* Figures settle into place as they are reached. Without support for this, they are simply there. */
+  @supports (animation-timeline: view()) {
+    .docs-prose > :is(figure, .docs-screen) { animation: docs-settle linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+  }
+}
+@keyframes docs-enter { from { opacity: 0; transform: translateY(10px); } }
+@keyframes docs-draw { from { stroke-dashoffset: 1; } }
+@keyframes docs-found { 0%, 35% { color: var(--verdigris); } }
+@keyframes docs-settle { from { opacity: 0.2; transform: translateY(26px); } }
