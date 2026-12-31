@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { STARTERS } from "@/features/connections/starters";
 import { BRAND } from "@/shared/brand";
 import { ENGINES, engineInfo } from "@/shared/engines";
 import type { EngineId } from "@/shared/metadata";
-import { ConnectFlow } from "../figures/connect-flow";
 import { Code, Doc, Facts, Note, Specs, Step, Steps, type Section } from "../parts";
 
 const url = (id: EngineId) => engineInfo(id).example;
@@ -82,7 +80,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
     id: "good-to-know", title: "Good to know",
     body: <>
       <Note warn title="A read-only transaction doesn’t stop every function"><p>It stops changes to data. It doesn’t stop functions with other effects, such as <code>pg_terminate_backend</code>. A user without the right to call them does.</p></Note>
-      <p>PostgreSQL is also the one database you can open without connecting: <Doc to="local-databases" at="structure">paste its structure</Doc>, or <Doc to="local-databases" at="backup">drop a backup</Doc> into the browser.</p>
+      <p>PostgreSQL is also the one database you can open without connecting: <Doc to="paste-structure">paste its structure</Doc>, or <Doc to="drop-backup">drop a backup</Doc> into the browser.</p>
     </>,
   },
 ];
@@ -235,82 +233,7 @@ export const sqlite: Section[] = [
       <li>Encrypted files don’t open.</li>
       <li>Tables made by an extension that isn’t built in, such as SpatiaLite, are listed without columns.</li>
       <li>Searching ignores capitals only for the letters A to Z.</li>
-      <li>The helper can’t open SQLite files on your own computer yet.</li>
+      <li>The helper can’t open SQLite files on your own computer yet. <Doc to="local-databases" at="sqlite">Here is what to do instead</Doc>.</li>
     </ul>,
-  },
-];
-
-export const localDatabases: Section[] = [
-  {
-    id: "why", title: "Why it takes an extra step",
-    body: <>
-      <p>A website can’t reach a database on your computer, and neither can the server behind it. If {BRAND.name} runs on your own computer too, you don’t need any of this: connect to <code>localhost</code> as usual.</p>
-      <p>Otherwise there are three ways in. In all of them the data stays on your computer and never passes through the {BRAND.name} server.</p>
-      <ConnectFlow start="helper" />
-      <Facts label="Ways to open a local database" head={["Choose", "What you get", "Works with"]} rows={[
-        [<Doc key="h" to="local-databases" at="helper">On this computer</Doc>, "The live database, through a small helper program", "PostgreSQL, MySQL, MariaDB and MongoDB"],
-        [<Doc key="s" to="local-databases" at="structure">Paste the structure</Doc>, "The tables and the diagram, without rows", "PostgreSQL"],
-        [<Doc key="b" to="local-databases" at="backup">Drop a backup</Doc>, "A copy to browse and query inside the browser", "PostgreSQL backups in plain SQL"],
-      ]} />
-    </>,
-  },
-  {
-    id: "helper", title: "Open a live database",
-    body: <>
-      <Steps>
-        <Step title="Copy the command"><p>Choose <Link href="/connections?new=1&how=computer">New connection, then On this computer</Link>. The command there has a private code in it, so copy it from that page and not from someone else.</p></Step>
-        <Step title="Run it on the computer that has the database"><p>Paste it into a terminal. The helper starts, and you keep that window open while you work.</p></Step>
-        <Step title="Go back to the page"><p>It connects by itself and lists the databases it found. Choose one and enter its username, password and database name.</p></Step>
-      </Steps>
-      <p>To stop, press <strong>Ctrl C</strong> in the terminal. The helper forgets the passwords when it stops, so you enter them again the next time.</p>
-      <Note title="Your browser may ask for permission"><p>Chrome and Edge ask whether the page may reach apps on this device. Choose <strong>Allow</strong>. Safari can block it, so use Chrome, Edge or Firefox if nothing happens. It doesn’t work from a phone or a tablet.</p></Note>
-    </>,
-    more: [
-      {
-        id: "languages", title: "Without Node.js",
-        body: <>
-          <p>The usual command needs Node.js 20.19 or later. If the computer doesn’t have it, choose something it does have. It doesn’t have to be what your project is written in.</p>
-          <Facts label="What each command needs" head={["Choose", "It needs"]} rows={[
-            ["Node.js", "Node.js 20.19 or later"], ...STARTERS.map((s) => [s.label, s.needs.charAt(0).toUpperCase() + s.needs.slice(1)]),
-            ["None of these", "Nothing. You download one file for Windows, Mac or Linux and open it"],
-          ]} />
-          <p>If the page only offers Node.js, this copy of {BRAND.name} was built without the downloads. The person who runs it can <Doc to="self-hosting" at="helper-downloads">add them</Doc>.</p>
-        </>,
-      },
-      {
-        id: "options", title: "What it may do",
-        body: <>
-          <p>On its own the helper only reads, and only opens databases on the same computer. Two options at the end of the command change that:</p>
-          <Facts label="Options of the helper" head={["Option", "What it allows"]} rows={[
-            [<code key="w">--allow-writes</code>, "Changing data, after you confirm each statement"],
-            [<code key="n">--network</code>, "Databases on other computers in your network"],
-          ]} />
-          <p>It listens on <code>127.0.0.1</code>, so other computers can’t connect to it. It answers one website only, and only with your code.</p>
-        </>,
-      },
-    ],
-  },
-  {
-    id: "structure", title: "Paste the structure",
-    body: <>
-      <p>This shows the tables and how they relate. It reads names, never rows, and there is nothing to install.</p>
-      <Steps>
-        <Step title="Copy the query"><p>Choose <Link href="/connections?new=1&how=structure">New connection, then Paste the structure</Link>, and copy the query it shows.</p></Step>
-        <Step title="Run it in your database"><p>Any tool will do, such as pgAdmin, DBeaver or psql. In psql, end it with <code>\g structure.txt</code> instead of the semicolon to save the result to a file.</p></Step>
-        <Step title="Paste the result"><p>Or choose the file. Then choose <strong>Open the diagram</strong>.</p></Step>
-      </Steps>
-    </>,
-  },
-  {
-    id: "backup", title: "Drop a backup",
-    body: <>
-      <p>A real PostgreSQL runs inside your browser and loads the file. You work on a copy, so nothing can happen to the original, and the file isn’t uploaded.</p>
-      <Code title="Terminal">{`pg_dump your-database > backup.sql`}</Code>
-      <p>Choose <Link href="/connections?new=1&how=backup">New connection, then Drop a backup</Link>, and drop the file there. Plain SQL works, also compressed as <code>.sql.gz</code>, up to 200 MB. If some statements can’t be run, you see which ones and why before you open the copy.</p>
-    </>,
-  },
-  {
-    id: "where-kept", title: "Where these connections are kept",
-    body: <p>In the browser that made them. You won’t see them in another browser, and clearing the site’s data removes them, together with their history and saved queries. Signing out doesn’t. On a shared computer, delete the connections before you leave.</p>,
   },
 ];

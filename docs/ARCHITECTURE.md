@@ -44,7 +44,7 @@ The pages under `/docs` are for people who use or host UseQuery. They live in `s
 
 To add a page, add a line to `pages.ts` and a list of sections to `content`. Take numbers and names from `src/shared` where they exist, so that the text changes with the app. `tests/docs.test.ts` follows every link and checks the examples, the settings and the MongoDB methods against the code.
 
-Pictures are screens of the sample database at 1360 by 850, in both themes.
+Pictures are screens of the sample database at 1360 by 850, or the New connection dialog on its own, in both themes. The commands on "Commands by language" come from `src/features/connections/starters.ts`, like the ones in the app.
 
 ## The name
 

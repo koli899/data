@@ -32,7 +32,7 @@ export const readingAndWriting: Section[] = [
         <Step title="Turn on Allow writes"><p>It’s under <strong>More options</strong>. From then on the connection has a <strong>Writes on</strong> label.</p></Step>
         <Step title="Confirm each change"><p>A statement that changes something shows a dialog with its text and the name of the connection. Nothing runs before you confirm.</p></Step>
       </Steps>
-      <p>Your database user needs the rights too. For a database on your own computer, start the helper with <Doc to="local-databases" at="options"><code>--allow-writes</code></Doc>. The sample database can’t be changed.</p>
+      <p>Your database user needs the rights too. For a database on your own computer, start the helper with <Doc to="helper-rules" at="writes"><code>--allow-writes</code></Doc>. The sample database can’t be changed.</p>
     </>,
   },
   {
@@ -138,7 +138,7 @@ pnpm build`}</Code>
   {
     id: "helper-downloads", title: "Offer the helper without Node.js",
     body: <>
-      <p>People who <Doc to="local-databases">open a database on their own computer</Doc> need Node.js, unless you build the downloads. They are also what the commands for Python, Java and the other languages use.</p>
+      <p>People who <Doc to="on-this-computer">open a database on their own computer</Doc> need Node.js, unless you build the downloads. They are also what the commands for Python, Java and the other languages use.</p>
       <Code title="Terminal">{`pnpm build:downloads
 pnpm build`}</Code>
       <p>The first time, this gets about 350 MB from nodejs.org and checks it. The result is one file for each system: about 100 MB for Windows and 45 MB for each of the others. Run it again when you update {BRAND.name}.</p>

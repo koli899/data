@@ -2,9 +2,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { docHref, GROUPS, LEADS_TO, pageAt, type Slug } from "./pages";
+import { docHref, GROUPS, LEADS_TO, pageAt, type Group, type Slug } from "./pages";
 
 type Line = { from: Slug; to: Slug; path: string; end: [number, number]; loop: boolean };
+/** Two short groups share a column, so that all of them fit side by side. */
+const COLUMNS: Group["id"][][] = [["start", "local"], ["databases"], ["features"], ["running"]];
 const LINKS = Object.entries(LEADS_TO).flatMap(([from, tos]) => tos.map((to) => ({ from: from as Slug, to })));
 
 /** Where an element sits inside the map. Unlike a bounding box, this isn't moved by the entrance animation. */
@@ -59,20 +61,24 @@ export function DocsMap() {
           })}
           {lines.filter((l) => l.from === over || l.to === over).map((l) => <g key={`${l.from}>${l.to}`}><path d={l.path} stroke="var(--verdigris)" strokeWidth="1.75" strokeDasharray="6 4" className="animate-[edge-flow_1.1s_linear_infinite]" /><circle cx={l.end[0]} cy={l.end[1]} r="3.5" fill="var(--verdigris)" /></g>)}
         </svg>
-        {GROUPS.map((g, i) => (
-          <section key={g.id} aria-labelledby={`map-${g.id}`} className="rise relative overflow-hidden rounded-lg bg-panel shadow-[0_0_0_1px_var(--line-strong),var(--shadow-lift)]" style={{ animationDelay: `${120 + i * 70}ms` }}>
-            <h2 id={`map-${g.id}`} className="flex h-11 items-center gap-2.5 border-b border-line-strong px-3.5 text-lg font-semibold" style={{ background: `color-mix(in oklab, ${g.color} 14%, var(--panel))` }}><span aria-hidden className="h-3 w-3.5 -skew-x-[24deg] rounded-[2px]" style={{ background: g.color }} />{g.title}</h2>
-            <ul className="divide-y divide-line">
-              {g.pages.map((p) => (
-                <li key={p.slug} data-slug={p.slug}>
-                  <Link href={docHref(p.slug)} onPointerEnter={() => setOver(p.slug)} onFocus={() => setOver(p.slug)} className={cn("focus-inset block px-3.5 py-2.5 transition-[background-color,opacity] duration-150 lg:py-2", p.slug === over ? "bg-verdigris-soft" : "hover:bg-hover", over && !near.has(p.slug) && p.slug !== over && "lg:opacity-55")}>
-                    <span className="block text-base font-medium leading-6">{p.title}</span>
-                    <span className="block text-sm text-ink-2 lg:hidden">{p.about}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+        {COLUMNS.map((column) => (
+          <div key={column[0]} className="grid gap-5 lg:gap-7">
+            {GROUPS.filter((g) => column.includes(g.id)).map((g, i) => (
+              <section key={g.id} aria-labelledby={`map-${g.id}`} className="rise relative overflow-hidden rounded-lg bg-panel shadow-[0_0_0_1px_var(--line-strong),var(--shadow-lift)]" style={{ animationDelay: `${120 + i * 70}ms` }}>
+                <h2 id={`map-${g.id}`} className="flex h-11 items-center gap-2.5 border-b border-line-strong px-3.5 text-lg font-semibold" style={{ background: `color-mix(in oklab, ${g.color} 14%, var(--panel))` }}><span aria-hidden className="h-3 w-3.5 -skew-x-[24deg] rounded-[2px]" style={{ background: g.color }} />{g.title}</h2>
+                <ul className="divide-y divide-line">
+                  {g.pages.map((p) => (
+                    <li key={p.slug} data-slug={p.slug}>
+                      <Link href={docHref(p.slug)} onPointerEnter={() => setOver(p.slug)} onFocus={() => setOver(p.slug)} className={cn("focus-inset block px-3.5 py-2.5 transition-[background-color,opacity] duration-150 lg:py-2", p.slug === over ? "bg-verdigris-soft" : "hover:bg-hover", over && !near.has(p.slug) && p.slug !== over && "lg:opacity-55")}>
+                        <span className="block text-base font-medium leading-6">{p.title}</span>
+                        <span className="block text-sm text-ink-2 lg:hidden">{p.about}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
         ))}
       </div>
       <p aria-hidden className="h-12 px-5 text-center text-base text-ink-2 max-lg:hidden"><span className="bg-sunken px-2 py-1">{page ? <><b className="font-semibold text-ink">{page.title}.</b> {page.about}</> : "Point at a page to see what it’s about and where it leads."}</span></p>
