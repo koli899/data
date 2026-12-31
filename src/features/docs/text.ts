@@ -40,4 +40,8 @@ export const flat = (sections: Section[]): (Omit<Section, "more"> & { under: boo
   sections.flatMap(({ more = [], ...s }) => [{ ...s, under: false }, ...more.map((m) => ({ ...m, under: true }))]);
 
 /** One heading, as search knows it. */
-export type Entry = { slug: string; page: string; group: string; id: string; title: string; text: string };
+export type Entry = {
+  slug: string; page: string; group: string; id: string; title: string; text: string;
+  /** Words people look for that the text itself doesn’t use. */
+  also?: string;
+};

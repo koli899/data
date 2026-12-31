@@ -15,7 +15,11 @@ export function DocsNav({ onGo, className }: { onGo?: () => void; className?: st
   const current = useParams<{ slug?: string }>().slug;
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
-    root.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+    // Moves only the list. scrollIntoView would also make the next press of Tab start here, past the links before it.
+    const list = root.current?.parentElement, link = list?.querySelector("[aria-current=page]");
+    if (!list || !link) return;
+    const box = list.getBoundingClientRect(), at = link.getBoundingClientRect();
+    if (at.top < box.top || at.bottom > box.bottom) list.scrollTop += at.top - box.top - box.height / 2;
   }, [current]);
   return (
     <nav ref={root} aria-label="Documentation" className={cn("space-y-7", className)}>

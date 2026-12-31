@@ -6,7 +6,7 @@ import { MONGO_READS, MONGO_WRITES } from "@/features/docs/content/databases";
 import { URLS } from "@/features/docs/figures/url-examples";
 import { verdict } from "@/features/docs/figures/verdict";
 import { EXAMPLES } from "@/features/docs/figures/write-guard";
-import { entries } from "@/features/docs/index-entries";
+import { ALSO, entries } from "@/features/docs/index-entries";
 import { ENGINE_PAGE, GROUPS, LEADS_TO, PAGES, pageAt, type Slug } from "@/features/docs/pages";
 import { Code } from "@/features/docs/parts";
 import { marked, searchDocs, snippet } from "@/features/docs/search";
@@ -116,6 +116,12 @@ describe("search", () => {
     expect(first("encryption key")).toBe("configuration#key");
     expect(first("USEQUERY_DATA_DIR")).toBe("configuration#settings");
     expect(first("allow-writes")).toMatch(/^local-databases#options$/);
+  });
+  it("knows the words people use", () => {
+    for (const at of Object.keys(ALSO)) { const [slug, id] = at.split("#"); expect(ids(slug as Slug), at).toContain(id); }
+    const meant = { "dark mode": "account#appearance", timeout: "limits#time", atlas: "mongodb#connect", helper: "local-databases#helper", csv: "explorer#export", refused: "troubleshooting#messages", backups: "self-hosting#backups", join: "sql-playground#write", "sign up": "quick-start#account", port: "databases#compare" };
+    const wrong = Object.entries(meant).filter(([query, at]) => !searchDocs(all, query).slice(0, 3).some((h) => `${h.slug}#${h.id}` === at)).map(([query]) => `${query}: ${searchDocs(all, query).slice(0, 4).map((h) => `${h.slug}#${h.id}`)}`);
+    expect(wrong).toEqual([]);
   });
   it("prefers the page someone is on when others are as good", () => {
     expect(first("read only user", "mysql")).toBe("mysql#read-only-user");

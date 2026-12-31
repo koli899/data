@@ -12,17 +12,17 @@ export function searchDocs(entries: Entry[], query: string, on?: string, most = 
   if (!words.length) return [];
   const found: { hit: Hit; score: number; at: number }[] = [];
   entries.forEach((entry, at) => {
-    const places = [[entry.title, 12], [entry.page, 9], [entry.text, 2]].map(([text, worth]) => ({ text: String(text).toLowerCase(), worth: Number(worth) }));
+    const places = [[entry.title, 12], [entry.page, 9], [entry.also ?? "", 7], [entry.text, 2]].map(([text, worth]) => ({ text: String(text).toLowerCase(), worth: Number(worth) }));
     let score = 0;
     for (const word of words) {
-      const best = Math.max(...places.map(({ text, worth }) => (!text.includes(word) ? 0 : startsIn(text, word) ? worth : worth / 3)));
+      const best = Math.max(...places.map(({ text, worth }) => (!text.includes(word) ? 0 : startsIn(text, word) ? worth : 1)));
       if (!best) return;
       score += best;
     }
     const whole = words.join(" ");
     if (places[0].text === whole || (places[1].text === whole && !entry.id)) score += 20;
     // The top of a page stands for all of it.
-    if (!entry.id && places[1].text.includes(whole)) score += 6;
+    if (!entry.id && startsIn(places[1].text, whole)) score += 6;
     if (words.length > 1 && places.some(({ text }) => text.includes(whole))) score += 5;
     if (entry.slug === on) score += 4;
     found.push({ hit: { ...entry, snippet: snippet(entry.text, words) }, score, at });
