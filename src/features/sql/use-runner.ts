@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { toast } from "sonner";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { keys } from "@/lib/queries";
+import { uuid } from "@/shared/id";
 import type { QueryResult } from "@/shared/query";
 import { changesSchema, classify, type Dialect } from "@/shared/sql";
 import { useRuns, useSql, type Failure } from "@/stores/sql";
@@ -18,7 +19,7 @@ export function useRunner(connectionId: string, dialect: Dialect) {
   const run = useCallback(async (tab: { id: string; sql: string }, target: Target, confirmed = false) => {
     if (useRuns.getState().runs[tab.id]?.status === "running") return;
     const { limit, timeoutMs } = useSql.getState();
-    const runId = crypto.randomUUID();
+    const runId = uuid();
     const kind = classify(target.text, dialect);
     put(tab.id, { status: "running", runId, startedAt: Date.now(), sql: target.text });
     // A tab can be cleared or run again while the answer is on its way.

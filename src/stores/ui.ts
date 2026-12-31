@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { uuid } from "@/shared/id";
 
 export type Notice = { id: string; tone: "ok" | "warn" | "danger" | "neutral"; title: string; body?: string; at: string; read: boolean };
 
@@ -38,7 +39,7 @@ export const useUi = create<UiState>()(
           recentTables: { ...s.recentTables, [connectionId]: [tableId, ...(s.recentTables[connectionId] ?? []).filter((t) => t !== tableId)].slice(0, 8) },
         })),
       notify: (notice) =>
-        set((s) => ({ notices: [{ ...notice, id: crypto.randomUUID(), at: new Date().toISOString(), read: false }, ...s.notices].slice(0, 40) })),
+        set((s) => ({ notices: [{ ...notice, id: uuid(), at: new Date().toISOString(), read: false }, ...s.notices].slice(0, 40) })),
       markRead: () => set((s) => ({ notices: s.notices.map((n) => ({ ...n, read: true })) })),
       clearNotices: () => set({ notices: [] }),
       setPalette: (paletteOpen) => set({ paletteOpen }),

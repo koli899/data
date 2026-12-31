@@ -1,4 +1,5 @@
 import { checkMongo, MONGO_TYPE, MONGO_TYPES, mongoScript } from "./design-mongo";
+import { uuid } from "./id";
 import type { DatabaseSnapshot, ReferentialAction, TableMeta } from "./metadata";
 import { dialectOf, qualified, quoteIdent, SQLITE_SCHEMA, type Dialect } from "./sql";
 
@@ -25,9 +26,8 @@ export function typesFor({ engine, version }: Pick<DatabaseSnapshot, "engine" | 
 }
 /** What a new column starts as. MySQL can't index text without a length, so it starts with a varchar. */
 export const FIRST_TYPE: Record<Dialect, string> = { postgres: "text", mysql: "varchar(255)", sqlite: "TEXT", mongo: "string" };
-const newId = () => crypto.randomUUID();
 
-export const newColumn = (over: Partial<DraftColumn> = {}): DraftColumn => ({ id: newId(), name: "", type: "text", nullable: true, primary: false, unique: false, default: "", ...over });
+export const newColumn = (over: Partial<DraftColumn> = {}): DraftColumn => ({ id: uuid(), name: "", type: "text", nullable: true, primary: false, unique: false, default: "", ...over });
 
 /** How a table usually starts in each database: a number that counts up, and the moment a row was made. */
 const FIRST_COLUMNS: Record<Dialect, { id: string; moment: string; now: string }> = {
@@ -44,7 +44,7 @@ export function newTable(draft: Draft, schema: string, at: { x: number; y: numbe
   while (draft.tables.some((t) => t.name === (n === 1 ? base : `${base}_${n}`))) n++;
   const first = FIRST_COLUMNS[dialect];
   return {
-    id: newId(), schema, name: n === 1 ? base : `${base}_${n}`, ...at,
+    id: uuid(), schema, name: n === 1 ? base : `${base}_${n}`, ...at,
     columns: [
       newColumn({ name: dialect === "mongo" ? "_id" : "id", type: first.id, nullable: false, primary: true }),
       newColumn({ name: "created_at", type: first.moment, nullable: false, default: first.now }),
@@ -86,7 +86,7 @@ export function addReference(draft: Draft, sourceId: string, targetId: string): 
   const column = newColumn({ name, type: referenceType(key.type), nullable: Boolean(source.existing) || sourceId === targetId });
   return {
     tables: draft.tables.map((t) => (t.id === sourceId ? { ...t, columns: [...t.columns, column] } : t)),
-    relations: [...draft.relations, { id: newId(), source: sourceId, sourceColumn: column.id, target: targetId, targetColumn: key.id, onDelete: "NO ACTION" }],
+    relations: [...draft.relations, { id: uuid(), source: sourceId, sourceColumn: column.id, target: targetId, targetColumn: key.id, onDelete: "NO ACTION" }],
   };
 }
 
@@ -100,7 +100,7 @@ export function connect(draft: Draft, source: { table: string; column: string },
   if (!a || !b || a.id === b.id || draft.relations.some((r) => r.sourceColumn === a.id && r.targetColumn === b.id)) return draft;
   return {
     tables: draft.tables.map((t) => (t.id !== from.table ? t : { ...t, columns: t.columns.map((c) => (c.id === a.id && !c.existing ? { ...c, type: dialect === "mongo" && a.type.endsWith("[]") ? `${b.type}[]` : referenceType(b.type) } : c)) })),
-    relations: [...draft.relations, { id: newId(), source: from.table, sourceColumn: a.id, target: to.table, targetColumn: b.id, onDelete: "NO ACTION" }],
+    relations: [...draft.relations, { id: uuid(), source: from.table, sourceColumn: a.id, target: to.table, targetColumn: b.id, onDelete: "NO ACTION" }],
   };
 }
 

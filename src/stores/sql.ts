@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { uuid } from "@/shared/id";
 import type { QueryResult } from "@/shared/query";
 import { redactSecrets } from "@/shared/sql";
 
@@ -33,7 +34,7 @@ export const useSql = create<SqlState>()(
       return {
         spaces: {}, limit: 500, timeoutMs: 30_000, sideOpen: true,
         open: (connectionId, tab) => {
-          const id = crypto.randomUUID();
+          const id = uuid();
           change(connectionId, (w) => ({ tabs: [...w.tabs, { id, name: tab?.name ?? nextName(w.tabs), sql: tab?.sql ?? "" }], active: id }));
           return id;
         },

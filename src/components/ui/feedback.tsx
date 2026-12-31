@@ -1,6 +1,7 @@
 "use client";
 import { Check, Copy, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { Button, type ButtonProps } from "./button";
 
@@ -73,7 +74,7 @@ export function useCopy() {
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
     } catch {
       return false; // Clipboard access can be denied; never claim a copy that failed.
     }
