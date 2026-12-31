@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { CopyButton, Skeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/select";
 import { formatBytes } from "@/shared/format";
-import { STARTERS, starterCommand, type StarterId } from "./starters";
+import { downloadCommand, STARTERS, starterCommand, type StarterId } from "./starters";
 
 /** One file for each system, with Node.js inside. Made by "pnpm build:downloads". */
 export type HelperFile = { system: string; file: string; bytes: number };
+/** What this website has to offer: the package for Node.js, and the downloads if they were built. */
+export const useHelperPackage = () => useQuery({ queryKey: ["helper", "package"], queryFn: async () => (await (await fetch("/vendor/local/helper.json")).json()) as { file: string; downloads: HelperFile[] }, staleTime: Infinity });
 
 const LABELS: Record<string, string> = {
   "windows-x64": "Windows", "mac-arm64": "Mac with an Apple chip", "mac-x64": "Mac with an Intel chip", "linux-x64": "Linux", "linux-arm64": "Linux on ARM",
@@ -78,7 +80,7 @@ export function HelperDownload({ files, line }: { files: HelperFile[]; line: str
       ) : (
         <div>
           <p className="mb-2">Then run this in a terminal:</p>
-          <CommandBox text={`sh ~/Downloads/${chosen.file} ${line}`} />
+          <CommandBox text={downloadCommand(chosen.file, line)} />
           <p className="mt-2 text-xs text-ink-2">If your browser saved it somewhere else, change the first part to where it is.</p>
         </div>
       )}

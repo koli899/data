@@ -315,6 +315,7 @@
   .docs-code, .docs-figure { overflow: hidden; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); }
   .docs-code > figcaption { display: flex; min-height: 2.375rem; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); background: var(--sunken); padding: 0 0.375rem 0 1rem; font-size: 0.8125rem; font-weight: 500; }
   .docs-code pre { overflow-x: auto; padding: 0.875rem 1rem; font-size: 0.8125rem; line-height: 1.65; color: var(--ink); }
+  .docs-fill-in { white-space: nowrap; border-radius: 4px; background: var(--verdigris-soft); padding: 0.1em 0.3em; font-weight: 600; color: var(--verdigris); }
   .docs-figure { border-radius: 13px; }
   .docs-figure-bar { display: flex; min-height: 3rem; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; border-bottom: 1px solid var(--line); background: var(--sunken); padding: 0.5rem 0.625rem 0.5rem 1.25rem; font-size: 0.875rem; font-weight: 500; line-height: 1.4; color: var(--ink); }
   @media (max-width: 639px) { .docs-figure-bar { padding-left: 0.625rem; } }

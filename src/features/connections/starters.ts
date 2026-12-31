@@ -14,6 +14,11 @@ export const STARTERS = [
 export type StarterId = (typeof STARTERS)[number]["id"];
 export type Shell = "linux" | "mac" | "powershell";
 
+/** For people who do have Node.js. `file` is the helper's package on this website. */
+export const nodeCommand = (site: string, file: string, line: string) => `npx -y ${site}/vendor/local/${file} ${line}`;
+/** For the download with Node.js inside, on a Mac or Linux. On Windows it's opened with a double click. */
+export const downloadCommand = (file: string, line: string) => `sh ~/Downloads/${file} ${line}`;
+
 /** What to run in a terminal. `line` is what the helper needs to know: the code and the address of this page. */
 export function starterCommand(id: StarterId, shell: Shell, site: string, line: string): string {
   const address = (ending: string) => `${site}/vendor/starters/usequery-connect.${ending}`;

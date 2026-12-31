@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import { isValidElement } from "react";
 import { describe, expect, it } from "vitest";
+import { STARTERS } from "@/features/connections/starters";
 import { CONTENT } from "@/features/docs/content";
 import { MONGO_READS, MONGO_WRITES } from "@/features/docs/content/databases";
+import { FOUND_ON } from "@/features/docs/content/local";
+import { HelperCommand } from "@/features/docs/figures/helper-command";
+import { commandFor, EXAMPLE, type Choice, type Place } from "@/features/docs/figures/helper-lines";
 import { URLS } from "@/features/docs/figures/url-examples";
 import { verdict } from "@/features/docs/figures/verdict";
 import { EXAMPLES } from "@/features/docs/figures/write-guard";
@@ -13,6 +17,7 @@ import { marked, searchDocs, snippet } from "@/features/docs/search";
 import { flat, linksIn, textOf } from "@/features/docs/text";
 import { parseConnectionUrl } from "@/shared/connection";
 import { ENGINES } from "@/shared/engines";
+import { readLine } from "@/local/helper/arguments";
 import { isMethod } from "@/shared/mongo/classify";
 import { classify, splitStatements } from "@/shared/sql";
 
@@ -90,6 +95,24 @@ describe("what the pages say is what the app does", () => {
     const [postgres, mysql, mongo] = URLS.map((u) => parseConnectionUrl(u.parts.map((p) => p.text).join("")));
     expect([postgres?.sslMode, mysql?.sslMode, mongo?.authSource]).toEqual(["require", "verify-full", "admin"]);
   });
+  it("gives the helper's command for every language and system", () => {
+    const choices = ["node", ...STARTERS.map((s) => s.id), "none"] as Choice[];
+    expect(find(CONTENT["helper-commands"], HelperCommand).map((c) => c.choice)).toEqual(choices);
+    const code = "ABCD-EFGH-JKMN-PQRS";
+    for (const choice of choices) for (const place of ["powershell", "mac", "linux"] as Place[]) {
+      const command = commandFor(choice, place, EXAMPLE.site), at = command.lastIndexOf(EXAMPLE.code);
+      expect(at, command).toBeGreaterThan(-1);
+      // With a real code in it, the end of each command is what the helper asks for.
+      expect(readLine(command.slice(at).replace(EXAMPLE.code, code)), command).toEqual({ code, site: EXAMPLE.site, writes: false, network: false });
+      expect(() => readLine(command.slice(at)), command).toThrow("The code is missing");
+    }
+  });
+  it("names the ports and the options that the helper has", () => {
+    const probes = [...readFileSync("src/local/helper/detect.ts", "utf8").matchAll(/ports: \[([\d, ]+)\]/g)].map((m) => m[1].split(", ").map(Number));
+    expect(Object.values(FOUND_ON)).toEqual(probes);
+    const options = (text: string) => [...new Set(text.match(/--[a-z][a-z-]+/g))].sort();
+    expect(options(textOf(CONTENT["helper-commands"].find((s) => s.id === "use")!.body))).toEqual(options(readFileSync("src/local/helper/arguments.ts", "utf8")));
+  });
   it("judges the examples of the write check as they are described", () => {
     expect(EXAMPLES.map((e) => verdict(e.sql, false))).toEqual(["runs", "refused", "refused", "refused"]);
     expect(EXAMPLES.map((e) => verdict(e.sql, true))).toEqual(["runs", "asks", "warns", "asks"]);
@@ -115,11 +138,11 @@ describe("search", () => {
     expect(first("export")).toBe("explorer#export");
     expect(first("encryption key")).toBe("configuration#key");
     expect(first("USEQUERY_DATA_DIR")).toBe("configuration#settings");
-    expect(first("allow-writes")).toMatch(/^local-databases#options$/);
+    expect(first("allow-writes")).toBe("helper-rules#writes");
   });
   it("knows the words people use", () => {
     for (const at of Object.keys(ALSO)) { const [slug, id] = at.split("#"); expect(ids(slug as Slug), at).toContain(id); }
-    const meant = { "dark mode": "account#appearance", timeout: "limits#time", atlas: "mongodb#connect", helper: "local-databases#helper", csv: "explorer#export", refused: "troubleshooting#messages", backups: "self-hosting#backups", join: "sql-playground#write", "sign up": "quick-start#account", port: "databases#compare" };
+    const meant = { "dark mode": "account#appearance", timeout: "limits#time", atlas: "mongodb#connect", helper: "on-this-computer#start", "python command": "helper-commands#python", xampp: "on-this-computer#choose", "drag and drop": "drop-backup#steps", uninstall: "helper-rules#remove", docker: "on-this-computer#docker", csv: "explorer#export", refused: "troubleshooting#messages", backups: "self-hosting#backups", join: "sql-playground#write", "sign up": "quick-start#account", port: "databases#compare" };
     const wrong = Object.entries(meant).filter(([query, at]) => !searchDocs(all, query).slice(0, 3).some((h) => `${h.slug}#${h.id}` === at)).map(([query]) => `${query}: ${searchDocs(all, query).slice(0, 4).map((h) => `${h.slug}#${h.id}`)}`);
     expect(wrong).toEqual([]);
   });

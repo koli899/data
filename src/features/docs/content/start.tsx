@@ -138,7 +138,7 @@ export const connections: Section[] = [
     id: "private-addresses", title: "Addresses a hosted copy refuses",
     body: <>
       <p>A copy that runs in production doesn’t connect to <code>localhost</code> or to private networks such as <code>10.x</code> and <code>192.168.x</code>. Otherwise anyone with an account could look around the server’s own network.</p>
-      <p>The person who runs it can <Doc to="configuration" at="settings">allow private networks</Doc>. For a database on your own computer, use <Doc to="local-databases">the helper</Doc>. The form offers it when an address is refused.</p>
+      <p>The person who runs it can <Doc to="configuration" at="settings">allow private networks</Doc>. For a database on your own computer, use <Doc to="on-this-computer">the helper</Doc>. The form offers it when an address is refused.</p>
     </>,
   },
   {

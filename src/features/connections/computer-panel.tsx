@@ -13,8 +13,8 @@ import type { ConnectionDto } from "@/shared/connection";
 import { engineInfo } from "@/shared/engines";
 import type { FoundDatabase } from "@/shared/local";
 import { ConnectionForm } from "./connection-form";
-import { CommandBox, HelperDownload, StarterCommand, type HelperFile } from "./helper-download";
-import { STARTERS, type StarterId } from "./starters";
+import { CommandBox, HelperDownload, StarterCommand, useHelperPackage } from "./helper-download";
+import { nodeCommand, STARTERS, type StarterId } from "./starters";
 
 type Preset = ComponentProps<typeof ConnectionForm>["preset"];
 
@@ -78,7 +78,7 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
   const [writes, setWrites] = useState(wanted);
   const [picked, setPicked] = useState<"node" | "none" | StarterId>("node");
   const safari = useSafari();
-  const pack = useQuery({ queryKey: ["helper", "package"], queryFn: async () => (await (await fetch("/vendor/local/helper.json")).json()) as { file: string; downloads: HelperFile[] }, staleTime: Infinity });
+  const pack = useHelperPackage();
   const line = code && pack.data ? `${code} --site ${location.origin}${writes ? " --allow-writes" : ""}` : null;
   const files = pack.data?.downloads ?? [];
   // Everything else runs one of the downloads.
@@ -102,7 +102,7 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
           {pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note>
           : !line ? <Skeleton className="h-16" />
           : have === "none" ? <HelperDownload files={files} line={line} />
-          : have === "node" ? <CommandBox text={`npx -y ${location.origin}/vendor/local/${pack.data!.file} ${line}`} />
+          : have === "node" ? <CommandBox text={nodeCommand(location.origin, pack.data!.file, line)} />
           : <StarterCommand key={have} id={have} line={line} />}
           {have === "node" ? <p className="mt-2 text-xs text-ink-2">Run it in a terminal. It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
           : have === "none" && <p className="mt-2 text-xs text-ink-2">Keep that window open while you use the database.</p>}

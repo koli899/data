@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: { absolute: `${BRAND.name} documentat
 const TASKS: { text: string; to: Slug; at?: string }[] = [
   { text: "Try it without a database", to: "quick-start", at: "sample" },
   { text: "Open a database on my own computer", to: "local-databases" },
+  { text: "Start the helper with Python, Java or another language", to: "helper-commands" },
   { text: "Fix a connection that fails", to: "troubleshooting", at: "messages" },
   { text: "Make a user that can only read", to: "security", at: "read-only-users" },
   { text: "Let a connection make changes", to: "reading-and-writing", at: "turn-on" },
@@ -37,7 +38,7 @@ export default function DocsHome() {
         </div>
       </div>
       <DocsMap />
-      <div className={`${wrap} grid gap-x-20 gap-y-14 py-16 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:py-20`}>
+      <div className={`${wrap} grid grid-cols-1 gap-x-20 gap-y-14 py-16 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:py-20`}>
         <section aria-labelledby="databases-title">
           <h2 id="databases-title" className={title}>Connect your database</h2>
           <ul className="mt-6 border-b border-line-strong">
