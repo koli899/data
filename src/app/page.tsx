@@ -99,7 +99,7 @@ export default async function LandingPage() {
               <p className="rise mt-6 max-w-[44ch] text-pretty text-lg text-ink-2 [animation-delay:80ms] md:text-xl md:leading-relaxed">Connect a PostgreSQL, MySQL, MariaDB, SQLite or MongoDB database and {BRAND.name} draws it for you: schemas, tables, keys and the relationships between them, with the records one click below.</p>
               <div className="rise mt-8 grid gap-3 [animation-delay:160ms] sm:w-fit sm:grid-cols-2">
                 <Button asChild variant="primary" size="lg"><Link href={start.href}>{start.label} <ArrowRight /></Link></Button>
-                <Button asChild size="lg"><Link href="/docs" prefetch>See what it does</Link></Button>
+                <Button asChild size="lg"><Link href="/docs" prefetch>Documentation</Link></Button>
               </div>
               <ul className="rise mt-7 flex flex-wrap gap-x-6 gap-y-2 text-base text-ink-2 [animation-delay:240ms]">
                 {PROMISES.map((p) => <li key={p} className="flex items-center gap-2.5"><Check className="size-4 shrink-0 text-verdigris" aria-hidden />{p}</li>)}
