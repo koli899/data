@@ -19,7 +19,8 @@ const read = (): Theme => {
 const systemDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
 const resolve = (theme: Theme) => (theme === "system" ? (systemDark() ? "dark" : "light") : theme);
 
-function apply() {
+/** Puts the chosen theme on the page. */
+export function applyTheme() {
   document.documentElement.classList.toggle("dark", resolve(read()) === "dark");
   listeners.forEach((l) => l());
 }
@@ -33,19 +34,19 @@ export function setTheme(theme: Theme) {
   const style = document.createElement("style");
   style.textContent = "*,*::before,*::after{transition:none!important}";
   document.head.append(style);
-  apply();
+  applyTheme();
   requestAnimationFrame(() => requestAnimationFrame(() => style.remove()));
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const media = matchMedia("(prefers-color-scheme: dark)");
-  media.addEventListener("change", apply);
-  addEventListener("storage", apply);
+  media.addEventListener("change", applyTheme);
+  addEventListener("storage", applyTheme);
   return () => {
     listeners.delete(listener);
-    media.removeEventListener("change", apply);
-    removeEventListener("storage", apply);
+    media.removeEventListener("change", applyTheme);
+    removeEventListener("storage", applyTheme);
   };
 }
 
