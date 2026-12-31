@@ -23,7 +23,7 @@
     register_shutdown_function(function () use ($part) { if (file_exists($part)) unlink($part); });
     $save = function (string $address) use ($part, $site, $stop) {
         $context = stream_context_create(['http' => ['user_agent' => 'usequery-connect', 'timeout' => 30]]);
-        if (!@copy($address, $part, $context)) $stop("Couldn't get the helper from $site: " . (error_get_last()['message'] ?? 'no answer'));
+        if (!@copy($address, $part, $context)) $stop("Couldn't get the helper from $site: " . trim(error_get_last()['message'] ?? 'no answer'));
         clearstatcache();
     };
 
