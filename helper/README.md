@@ -23,4 +23,4 @@ Keep the window open while you use the page. Press Ctrl+C to stop.
 - Your browser talks to it directly. Rows and passwords don't pass through the app's server.
 - Passwords are kept in memory and forgotten when it stops.
 
-It works with PostgreSQL, MySQL, MariaDB and MongoDB, and needs Node.js 20.19 or later. For people without Node.js, the page can also offer it as a download that has Node.js inside.
+It works with PostgreSQL, MySQL, MariaDB and MongoDB, and needs Node.js 20.19 or later. For people without Node.js, the page can also offer a command for another language, or a download that has Node.js inside.
