@@ -30,6 +30,22 @@ flowchart LR
 | `sample` | The sample database's schema and data for each engine, and the worker that runs the built-in one |
 | `drizzle` | Migrations for UseQuery's own database, applied when the server first uses it |
 
+## The documentation
+
+The pages under `/docs` are for people who use or host UseQuery. They live in `src/features/docs`:
+
+| File | What it holds |
+|---|---|
+| `pages.ts` | Every page in reading order, and which page leads to which. The sidebar, the map on the front page and the previous and next links come from this list |
+| `content` | What each page says, by the same name. A page without words doesn't compile |
+| `parts.tsx` | The building blocks: steps, tables, notes, code to copy, and `Doc`, a link to another page |
+| `figures` | The interactive drawings |
+| `text.ts`, `search.ts` | Reading the words out of a page, and searching them. `/docs/search.json` is made from them when the app is built |
+
+To add a page, add a line to `pages.ts` and a list of sections to `content`. Take numbers and names from `src/shared` where they exist, so that the text changes with the app. `tests/docs.test.ts` follows every link and checks the examples, the settings and the MongoDB methods against the code.
+
+Pictures are screens of the sample database at 1360 by 850, in both themes.
+
 ## The name
 
 The product is called UseQuery, and `src/shared/brand.ts` is where the interface gets that name from. It was called Quarry first, and some internal names still say so on purpose: the file `quarry.db`, the session cookie, what the browser keeps under `quarry-*`, and the logins of the test databases. Changing those would sign people out or lose what they saved. Settings are read as `USEQUERY_...` first and then under their old `QUARRY_...` names.
