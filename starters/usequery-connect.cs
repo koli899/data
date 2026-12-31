@@ -66,7 +66,7 @@ catch (Exception error) when (error is HttpRequestException or IOException or Un
 
 // The helper gets Ctrl+C too, and closes its connections first.
 Console.CancelKeyPress += (_, e) => e.Cancel = true;
-using var helper = Process.Start(windows ? new ProcessStartInfo(path, args) : new ProcessStartInfo("sh", [path, .. args]))!;
+var helper = Process.Start(windows ? new ProcessStartInfo(path, args) : new ProcessStartInfo("sh", [path, .. args]))!;
 AppDomain.CurrentDomain.ProcessExit += (_, _) => { if (!helper.HasExited) helper.Kill(true); };
 await helper.WaitForExitAsync();
 return helper.ExitCode;

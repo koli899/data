@@ -99,10 +99,11 @@ function StartHelper({ status, writes: wanted, onAsk }: { status: HelperStatus |
               <Segmented aria-label="What this computer has" value={have} onValueChange={setPicked} items={[{ value: "node", label: "Node.js" }, ...STARTERS.map((s) => ({ value: s.id, label: s.label })), { value: "none", label: "None of these" }]} className="flex-wrap" />
             </div>
           )}
-          {line && have === "none" ? <HelperDownload files={files} line={line} />
-          : line && have !== "node" ? <StarterCommand key={have} id={have} line={line} />
-          : line ? <CommandBox text={`npx -y ${location.origin}/vendor/local/${pack.data!.file} ${line}`} />
-          : pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note> : <Skeleton className="h-16" />}
+          {pack.isError ? <Note>The helper isn&apos;t part of this copy of the app. Whoever runs it has to build it with <code className="font-mono">pnpm build</code>.</Note>
+          : !line ? <Skeleton className="h-16" />
+          : have === "none" ? <HelperDownload files={files} line={line} />
+          : have === "node" ? <CommandBox text={`npx -y ${location.origin}/vendor/local/${pack.data!.file} ${line}`} />
+          : <StarterCommand key={have} id={have} line={line} />}
           {have === "node" ? <p className="mt-2 text-xs text-ink-2">Run it in a terminal. It needs <a href="https://nodejs.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">Node.js</a> 20.19 or later. Keep the terminal open while you use the database.</p>
           : have === "none" && <p className="mt-2 text-xs text-ink-2">Keep that window open while you use the database.</p>}
           <label className="mt-2.5 flex w-fit items-center gap-2 text-xs text-ink-2"><Checkbox checked={writes} onCheckedChange={setWrites} label="Let it change data too" /> Let it change data too. Without this it only reads.</label>

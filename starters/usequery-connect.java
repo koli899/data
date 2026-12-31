@@ -39,7 +39,9 @@ class UseQueryConnect {
 
     static void save(String address) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(address)).header("User-Agent", "usequery-connect").build();
-        int status = CLIENT.send(request, HttpResponse.BodyHandlers.ofFile(part)).statusCode();
+        // It would write over what is there without emptying it first.
+        Files.deleteIfExists(part);
+        int status = CLIENT.send(request, answer -> answer.statusCode() == 200 ? HttpResponse.BodySubscribers.ofFile(part) : HttpResponse.BodySubscribers.replacing(part)).statusCode();
         if (status != 200) throw new IOException("the website answered " + status);
     }
 
@@ -64,7 +66,7 @@ class UseQueryConnect {
                     save(site + "/vendor/downloads/" + file[1]);
                 } catch (IOException error) {
                     // It says so in many ways when the other side hangs up. The size tells.
-                    if (!Files.exists(part) || Files.size(part) == 0) throw error;
+                    if (!Files.exists(part)) throw error;
                 }
                 if (Files.size(part) != size) stop("The download was cut off. Run the command again.");
                 Files.move(part, path, StandardCopyOption.REPLACE_EXISTING);
