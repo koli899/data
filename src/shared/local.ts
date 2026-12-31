@@ -1,3 +1,4 @@
+import { uuid } from "./id";
 import type { EngineId } from "./metadata";
 
 /**
@@ -11,7 +12,7 @@ import type { EngineId } from "./metadata";
 export type LocalKind = "helper" | "copy" | "structure";
 
 export const isLocalId = (id: string) => id.startsWith("local-");
-export const newLocalId = () => `local-${crypto.randomUUID()}`;
+export const newLocalId = () => `local-${uuid()}`;
 
 /** The helper takes the first of these that is free. The page's security policy allows these and no others. */
 export const HELPER_PORTS = [4983, 4984, 4985];

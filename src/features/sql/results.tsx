@@ -12,6 +12,7 @@ import { Sheet } from "@/components/ui/dialog";
 import { Badge, CopyButton, EmptyState } from "@/components/ui/feedback";
 import { Kbd } from "@/components/ui/kbd";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { copyText } from "@/lib/clipboard";
 import { downloadText, safeName } from "@/lib/download";
 import type { Sort } from "@/shared/browse";
 import { formatDuration, formatNumber, plural } from "@/shared/format";
@@ -107,7 +108,7 @@ function Rows({ run, name, connectionId }: { run: Extract<Run, { status: "done" 
   const picked = Object.keys(selection).map(Number).sort((a, b) => a - b);
   const chosen = picked.length ? picked.map((i) => rows[i]) : rows;
   const file = safeName(name);
-  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast.success(`${plural(chosen.length, words.row, words.rows)} copied`), () => toast.error("The browser blocked copying"));
+  const copy = (text: string) => copyText(text).then(() => toast.success(`${plural(chosen.length, words.row, words.rows)} copied`), () => toast.error("The browser blocked copying"));
   const open = cell ? { column: result.columns[cell.column], value: rows[cell.row][cell.column] } : null;
   return (
     <div className="flex h-full flex-col">

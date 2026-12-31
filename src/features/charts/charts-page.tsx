@@ -27,6 +27,7 @@ import { AGGREGATES, BUCKETS, chartSpec, chartSql, guessShape, isTimeColumn, mis
 import { listsFor } from "@/shared/chart-mongo";
 import { indexSnapshot } from "@/shared/derive";
 import { formatDuration, formatNumber, plural } from "@/shared/format";
+import { uuid } from "@/shared/id";
 import type { ColumnMeta, DatabaseSnapshot, TableMeta } from "@/shared/metadata";
 import type { QueryResult } from "@/shared/query";
 import { toCsv } from "@/shared/serialize";
@@ -225,7 +226,7 @@ function FromSql({ sql, connectionId, onLeave }: { sql: string; connectionId: st
 const NO_COLUMNS: ResultColumn[] = [];
 const useChartQuery = (connectionId: string, sql: string | null) => useQuery({
   queryKey: ["chart", connectionId, sql],
-  queryFn: ({ signal }) => api<QueryResult>(`/connections/${connectionId}/query`, { body: { runId: crypto.randomUUID(), sql, limit: 5000, timeoutMs: 30_000, source: "chart" }, signal }),
+  queryFn: ({ signal }) => api<QueryResult>(`/connections/${connectionId}/query`, { body: { runId: uuid(), sql, limit: 5000, timeoutMs: 30_000, source: "chart" }, signal }),
   enabled: sql !== null, staleTime: 60_000, placeholderData: keepPreviousData, retry: false,
 });
 
