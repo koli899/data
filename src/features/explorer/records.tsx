@@ -13,6 +13,7 @@ import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuSeparator, M
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { errorMessage } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { downloadBlob, safeName } from "@/lib/download";
 import { useDebounced, useIsPhone, useUrlState } from "@/lib/hooks";
 import { exportHere } from "@/lib/local/router";
@@ -153,7 +154,7 @@ export function Records({ connectionId, snapshot, table }: { connectionId: strin
   };
   const copyRows = (format: "csv" | "json") => {
     const rows = picked.map((i) => data!.rows[i]);
-    navigator.clipboard.writeText(format === "csv" ? toCsv(data!.columns, rows) : toJson(data!.columns, rows))
+    copyText(format === "csv" ? toCsv(data!.columns, rows) : toJson(data!.columns, rows))
       .then(() => toast.success(`${rows.length} ${rows.length === 1 ? words.row : words.rows} copied as ${format.toUpperCase()}`), () => toast.error("The browser blocked copying"));
   };
 

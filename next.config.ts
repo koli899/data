@@ -1,4 +1,11 @@
 import type { NextConfig } from "next";
+import { networkInterfaces } from "node:os";
+
+/**
+ * This computer's own addresses. `pnpm dev` prints one as "Network", but Next answers only localhost
+ * by default: anywhere else its scripts never start, so nothing moves and no button works.
+ */
+const ownAddresses = Object.values(networkInterfaces()).flatMap((list) => list ?? []).filter(({ family }) => family === "IPv4").map(({ address }) => address);
 
 /**
  * Every workspace page is per-user and authenticated, so there is no static shell
@@ -8,6 +15,7 @@ const nextConfig: NextConfig = {
   // Native bindings, WASM and drivers load through Node instead of the bundler.
   serverExternalPackages: ["better-sqlite3", "pg", "mysql2", "@electric-sql/pglite"],
   poweredByHeader: false,
+  allowedDevOrigins: ownAddresses,
   // The floating dev badge covers the sidebar.
   devIndicators: false,
   turbopack: {

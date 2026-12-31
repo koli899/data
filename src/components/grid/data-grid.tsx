@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useTerms } from "@/components/db/terms";
 import { Checkbox } from "@/components/ui/controls";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { copyText } from "@/lib/clipboard";
 import { useMedia } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { Cell, ResultColumn, Sort } from "@/shared/browse";
@@ -123,7 +124,7 @@ export function DataGrid({
     else if (cursor && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && !getSelection()?.toString()) {
       e.preventDefault();
       const value = rows[cursor.row][byId.get(visible[cursor.col].id)!.index];
-      navigator.clipboard.writeText(value ?? "").then(() => toast.success(value === null ? "There's no value here, so an empty text was copied" : "Value copied"), () => toast.error("The browser blocked copying"));
+      copyText(value ?? "").then(() => toast.success(value === null ? "There's no value here, so an empty text was copied" : "Value copied"), () => toast.error("The browser blocked copying"));
     }
   };
 
@@ -210,7 +211,7 @@ export function DataGrid({
                     <MenuItem disabled={item.index === 0} onSelect={() => shift(column.id, -1)}><ArrowLeft /> Move left</MenuItem>
                     <MenuItem disabled={item.index === visible.length - 1} onSelect={() => shift(column.id, 1)}><ArrowRight /> Move right</MenuItem>
                     <MenuItem onSelect={() => { const { [column.id]: _, ...widths } = layout.widths; onLayout({ ...layout, widths }); }}><MoveHorizontal /> Reset width</MenuItem>
-                    <MenuItem onSelect={() => void navigator.clipboard.writeText(meta.name).catch(() => toast.error("The browser blocked copying"))}><Copy /> Copy name</MenuItem>
+                    <MenuItem onSelect={() => void copyText(meta.name).catch(() => toast.error("The browser blocked copying"))}><Copy /> Copy name</MenuItem>
                     <MenuItem disabled={visible.length === 1} onSelect={() => onLayout({ ...layout, hidden: [...layout.hidden, column.id] })}><EyeOff /> Hide column</MenuItem>
                   </MenuContent>
                 </Menu>
